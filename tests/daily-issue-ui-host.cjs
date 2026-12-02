@@ -4,9 +4,10 @@ const {app,BrowserWindow,ipcMain}=require('electron');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 
-const day='2026-11-17';
+let day='2026-11-17';
+let submitter,lookupGate;
 const issues=[
- {id:'1',key:'EXEPD-101',title:'报表筛选体验优化',project:'EXEPD',typeId:'10001',subtasks:[{key:'EXEPD-105',title:'需求调研及分析',statusCategory:'new'}]},
+ {id:'1',key:'EXEPD-101',title:'报表筛选体验优化',project:'EXEPD',typeId:'10001',subtasks:[{key:'EXEPD-105',title:'需求调研及分析',statusCategory:'new',assigneeName:'tester'},{key:'EXEPD-106',title:'开发协同及验收',statusCategory:'new',assigneeName:'other'}]},
  {id:'2',key:'EXEPD-102',title:'报表导出异常',project:'EXEPD',typeId:'10001',subtasks:[]}
 ];
 const state={drafts:[],history:[],batches:[],settings:{},bindings:{}};
@@ -17,6 +18,10 @@ ipcMain.handle('workbench:call',async(_,name,payload)=>{
  if(name==='initialize')value={config:{commonTypes:['需求分析','项目管理','日常综合'],jira:{url:'https://fixture.invalid',username:'tester',projectKey:'EXEPD',typeNames:['需求分析','项目管理','日常综合']}},state,today:day,runtimes:{}};
  else if(name==='todoLoad')value={state:{groups:[],todos:[]},today:day};
  else if(name==='searchIssues')value={issues:issues.filter(row=>(row.key+' '+row.title).includes(payload.query))};
+ else if(name==='listOwnSubtasks'){
+  await lookupGate;
+  value=issues.find(issue=>issue.key===payload.parent)?.subtasks.filter(child=>child.assigneeName==='tester')||[];
+ }
  else if(name==='getIssue'){
   const row=issues.find(issue=>issue.key===payload.key);
   if(!row)return {ok:false,error:'工单不存在',code:'NOT_FOUND'};
@@ -27,7 +32,10 @@ ipcMain.handle('workbench:call',async(_,name,payload)=>{
   if(index>=0)state.drafts[index]=record;else state.drafts.push(record);
   value=state;
  }else if(name==='deleteDraft'){state.drafts=state.drafts.filter(row=>row.id!==payload.id);value=state;}
- else if(name==='getBatch')value={id:'none',running:false,items:[]};
+ else if(name==='startSubmission'&&submitter){
+  const batch=await submitter.start(payload.records);
+  value=await submitter.wait(batch.id);
+ }else if(name==='getBatch')value=submitter?await submitter.getBatch(payload.id):{id:'none',running:false,items:[]};
  else return {ok:false,error:'unexpected '+name};
  return {ok:true,value};
 });
@@ -82,6 +90,8 @@ app.whenReady().then(async()=>{
  assert.equal(current.invalid,null,'选中后不得留下红边');
  assert.equal(current.errorHidden,true,'选中后不得出现工单提示');
  assert.equal(current.candidates,0,'选中后候选收起');
+ await wait("Boolean(document.querySelector('#subtaskSelect'))");
+ assert.deepEqual(await run("[...document.querySelector('#subtaskSelect').options].map(option=>option.value)"),['','EXEPD-105'],'日填报手选仅提供本人经办的子任务');
  assert.equal(current.expanded,'false','收起后 aria-expanded 为 false');
  assert.equal(saveCount(),savesAtA,'工单查询框里的回车不得加入清单');
  // 表单填完整后再回车：已选中的工单框仍然只吞掉默认行为，不得触发“加入清单”。
@@ -212,6 +222,75 @@ app.whenReady().then(async()=>{
  assert.equal((await issueState()).value,'EXEPD-101 · 报表筛选体验优化','返回后回车仍可选中工单');
 
  assert.deepEqual(await looseErrors(),[]);
+
+ // 查询结束时保持正在编辑的 DOM 节点、文本和焦点。
+ let releaseLookup;
+ lookupGate=new Promise(resolve=>{releaseLookup=resolve;});
+ await freshDaily();await selectType('需求分析');await focusIssue('EXEPD-101');await pressEnter();
+ await wait("document.querySelector('#issue').value.includes('EXEPD-101 · ')");
+ await run("window.editingSubtask=document.querySelector('#subtaskInput');editingSubtask.focus();editingSubtask.value='EXEPD-999';editingSubtask.dispatchEvent(new Event('input',{bubbles:true}))");
+ releaseLookup();lookupGate=null;
+ await wait("!document.querySelector('#subtaskChoice').textContent.includes('正在读取')");
+ assert.equal(await run("document.activeElement===editingSubtask&&editingSubtask.value==='EXEPD-999'"),true);
+ await fillEntry('保留手填编号','1');await run("document.querySelector('#entry').requestSubmit()");
+ await wait("document.querySelector('#records').textContent.includes('保留手填编号')");
+ assert.equal(state.drafts.at(-1).subtaskKey,'EXEPD-999');
+ assert.equal(state.drafts.at(-1).subtaskSource,'manual');
+
+ await freshDaily();await selectType('需求分析');await focusIssue('EXEPD-101');await pressEnter();
+ await wait("document.querySelector('#subtaskSelect option')?.textContent==='自动复用 EXEPD-105'");
+ await fillEntry('保留预览编号','1');await run("document.querySelector('#entry').requestSubmit()");
+ await wait("document.querySelector('#records').textContent.includes('保留预览编号')");
+ assert.equal(state.drafts.at(-1).subtaskKey,'EXEPD-105');
+ assert.equal(state.drafts.at(-1).subtaskSource,'auto');
+
+ // 用真实提交协调器处理跨月模拟数据，再通过「连接与配置」读取自动回填的结果。
+ day='2026-12-02';
+ state.drafts=[];state.batches=[];
+ const november={id:'300',key:'EXEPD-300',title:'2026年11月综合工时',project:'EXEPD',typeId:'10002',assignee:'tester',tenant:'888',businessLine:{id:'1'}};
+ state.bindings['2026-11']={month:'2026-11',id:november.id,key:november.key,title:november.title,source:'手动指定'};
+ const created=[];
+ const jira={
+  url:'https://fixture.invalid',projectKey:'EXEPD',identity:{key:'tester',name:'tester'},
+  async connect(){return {user:this.identity};},
+  async searchMonthly(){return [november,...created.filter(row=>row.typeId==='10002')];},
+  async getIssue(key){return [november,...created].find(row=>row.key===key);},
+  async listOwnSubtasks(parent){return created.filter(row=>row.parent===parent);},
+  async getCreateMeta(){return {};},
+  async createIssue(fields){
+   assert.equal(fields.reporter,undefined,'Jira 未开放报告人');
+   assert.equal(fields.assignee.name,'tester');
+   const id=String(400+created.length);
+   const issue={...november,id,key:'EXEPD-'+id,title:fields.summary,typeId:fields.issuetype.id,parent:fields.parent?.key};
+   created.push(issue);return issue;
+  },
+  async listWorklogs(){return [];},
+  async submitWorklog(item){assert.equal(item.targetKey,'EXEPD-401');assert.equal(item.day,'2026-12-01');return {id:'900'};}
+ };
+ const {SubmissionService}=await import('../app/submission.js');
+ submitter=new SubmissionService({jira,today:()=>day,store:{load:async()=>structuredClone(state),update:async(_,change)=>{change(state);return state;}}});
+ await freshDaily();await selectType('项目管理');
+ await run("document.querySelector('#date').value='2026-12-01'");
+ await fillEntry('示例项目管理','1');
+ await run("document.querySelector('#entry').requestSubmit()");
+ await wait("document.querySelector('#records').textContent.includes('示例项目管理')");
+ await run("document.querySelector('#submit').click()");
+ await wait("Boolean(document.querySelector('.result-row[data-state=success]'))");
+ // 按天提交全部成功后点底部返回，留在日填报且刷新待提交清单。
+ const submissions=commands.filter(command=>command.name==='startSubmission').length;
+ await run("document.querySelector('#submissionView [data-return]').click()");
+ await wait("!document.querySelector('#submissionView').open && document.querySelector('[data-page=daily]').classList.contains('active') && !!document.querySelector('#records') && !document.querySelector('#records').textContent.includes('示例项目管理')");
+ assert.equal(await run("document.querySelector('#toast').textContent.includes('is not defined')"),false);
+ assert.equal(commands.filter(command=>command.name==='startSubmission').length,submissions);
+ await run("document.querySelector('[data-page=settings]').click()");
+ await wait("Boolean(document.querySelector('#monthNumber'))");
+ assert.deepEqual(await run(`[document.querySelector('#monthNumber').value,document.querySelector('.setting-month-row strong').textContent,document.querySelector('.setting-source').textContent]`),
+  ['12','2026年12月产品综合工时管理','自动创建']);
+ await run(`const month=document.querySelector('#monthNumber');month.value='11';month.dispatchEvent(new Event('change'))`);
+ assert.equal(await run("document.querySelector('.setting-source').textContent"),'手动指定');
+ assert.equal(state.bindings['2026-12'].key,'EXEPD-400');
+ assert.equal(created.filter(row=>row.typeId==='10002').length,1);
+
  console.log('DAILY_ISSUE_UI_PASS');
  window.destroy();app.quit();
 }).catch(error=>{console.error('DAILY_ISSUE_UI_FAIL',error);app.exit(1);});

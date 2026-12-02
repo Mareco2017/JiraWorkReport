@@ -90,3 +90,22 @@ test('document commands use saved folder and paste import does not require a fol
  await assert.rejects(service.call('listDocuments'),/文档/);
  await assert.rejects(service.call('parseNote'),/不支持/);
 });
+
+test('批量只读月单选择排除普通结转工时，在本人同月综合工单中取最新一张',async()=>{
+ const candidate={project:'TEAM',typeId:'10002',assignee:'A',created:'2026-12-01',title:'2026年12月综合工时'};
+ const rows=[
+  {...candidate,key:'TEAM-1',title:'2026年12月门户结转工时'},
+  {...candidate,key:'TEAM-2',typeId:'10100'},
+  {...candidate,key:'TEAM-3',assignee:'B'},
+  {...candidate,key:'TEAM-4',created:'2026-11-29'},
+  {...candidate,key:'TEAM-5'}
+ ];
+ const service=new WorkbenchService({
+  defaultProject:'TEAM',
+  store:{loadConfig:async()=>({jira:{url:'https://jira.example.test',username:'alice',keyRef:'ref'}})},
+  secrets:{get:async()=> 'fixture'},
+  createJira:()=>({connect:async()=>({user:{name:'alice',key:'A'}}),searchMonthly:async()=>rows})
+ });
+ assert.equal((await service.call('findMonthly',{month:'2026-12'})).key,'TEAM-5');
+ assert.equal(await service.call('findMonthly',{month:'2026-11'}),null);
+});

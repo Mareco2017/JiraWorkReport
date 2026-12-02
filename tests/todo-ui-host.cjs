@@ -43,7 +43,7 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('[data-page=daily]').click()");
   await wait("Boolean(document.querySelector('#taskNote'))");
   const dailyDate=await dateStyles('#dailyWorkDate');
-  for(const [id,text] of [['taskNote','提交时自动创建同名子任务'],['subtaskNumberNote','留空自动匹配或创建']]){
+  for(const [id,text] of [['taskNote','仅自动复用本人经办且名称完全一致的子任务'],['subtaskNumberNote','留空自动匹配或创建']]){
    assert.equal(await run(`getComputedStyle(document.querySelector('#${id}')).visibility`),'hidden');
    await run(`document.querySelector('[aria-describedby=${id}]').focus()`);
    assert.deepEqual(await run(`(()=>{const tip=document.querySelector('#${id}');return [getComputedStyle(tip).visibility,tip.textContent];})()`),['visible',text]);

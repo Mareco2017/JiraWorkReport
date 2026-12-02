@@ -30,6 +30,29 @@ export const typeValues = Object.freeze(Object.fromEntries(definitions.map(([nam
 export const monthlyTasks = Object.freeze(['日常综合','工单及线上问题处理','迭代项目管理']);
 export const requirementTasks = Object.freeze({'项目管理':'开发协同及验收','售前及实施支持':'需求调研及分析'});
 
+// Jira 通过内部用户名或用户标识返回经办人，展示名不能用于确认归属。
+export function isIssueAssignee(issue,user) {
+  return Boolean((user.key&&issue.assignee===user.key)||(user.name&&issue.assigneeName===user.name));
+}
+
+// 子任务查询已经限定父单和经办人，配置的名称按完整标题匹配。
+export function matchingSubtasks(ownedSubtasks,title) {
+  return ownedSubtasks.filter(task=>task.title===title);
+}
+
+// 自动匹配按创建时间取最近一张；创建回执丢失时，提交器要求候选唯一。
+export function eligibleMonthly(issue,scope,user) {
+ return issue.project===scope.project&&['10001','10002'].includes(issue.typeId)&&([user.key,user.name].includes(issue.assignee)||issue.assigneeName===user.name);
+}
+export function matchingMonthIssues(issues,month,scope,user) {
+ const [year,number]=month.split('-').map(Number);
+ const expression=new RegExp('(?:^|[^0-9])'+year+'年0?'+number+'月');
+ return issues.filter(issue=>expression.test(issue.title)&&/综合.*工时|工时.*综合|月(?:产品)?工时/.test(issue.title)&&(!scope||eligibleMonthly(issue,scope,user))).sort((a,b)=>String(b.created).localeCompare(String(a.created)));
+}
+export function selectMonth(issues,month,scope,user) {
+ return matchingMonthIssues(issues,month,scope,user)[0];
+}
+
 export const isCompletedItem = (item) => item.status==='success'||item.status==='deleted';
 
 // 工时粒度集中在一处：0.25h = 15 分钟，二进制可精确表示，累加不会产生尾差。

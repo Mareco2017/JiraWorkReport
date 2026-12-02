@@ -1,17 +1,53 @@
+import {isIssueAssignee} from './worklogs.js';
+
+// 既有类型编号沿用本站点配置，内部优化由项目的类型清单解析。
+const parentTypeIds = ['10001','10100','10002','11300'];
+
+function worklogParentTypes(project) {
+  return [...parentTypeIds,...(project?.issueTypes || [])
+    .filter(type=>type.name==='内部优化'&&!type.subtask).map(type=>String(type.id))];
+}
+
+// 搜索和提交共用类型范围，直接填工单号也不能绕过项目和类型限制。
+export function requireWorklogParent(issue,projectKey,project) {
+  if(issue.project!==projectKey) throw jiraError('TARGET','工单不在当前配置的项目中。');
+  if(!worklogParentTypes(project).includes(String(issue.typeId))) {
+    throw jiraError('TARGET','该类型的工单不支持创建子任务！');
+  }
+}
+
+/** 创建接口开放的字段错误可以提示用户，原始响应和凭据留在主进程。 */
+async function creationFieldError(result,authorization,token) {
+  const detail=await result.json().catch(()=>null);
+  const fieldNames={reporter:'报告人',assignee:'经办人',summary:'标题',customfield_10301:'租户',customfield_13801:'业务线'};
+  // 仅提取创建错误的短文本，清理连接凭据后才交给提交结果。
+  const clean=value=>{
+    if(typeof value!=='string')return '';
+    const safe=value.replaceAll(authorization,'[已隐藏]').replaceAll(authorization.slice(6),'[已隐藏]');
+    return (token?safe.replaceAll(token,'[已隐藏]'):safe).replace(/\s+/g,' ').trim().slice(0,180);
+  };
+  const fields=Object.entries(detail?.errors || {}).slice(0,5)
+    .filter(([name,value])=>/^[a-zA-Z_0-9]+$/.test(name)&&typeof value==='string')
+    .map(([name,value])=>(fieldNames[name] || name)+'：'+clean(value));
+  const messages=Array.isArray(detail?.errorMessages)?detail.errorMessages.slice(0,3).map(clean).filter(Boolean):[];
+  return [...fields,...messages].join('；');
+}
+
 /** Jira Server and Tempo share one authenticated origin; raw responses never reach renderer code. */
 export class JiraClient {
-  constructor({url,username,token,project='DEMO',request=fetch,timeout=15000}) {
+  constructor({url,username,userKey,token,project='DEMO',request=fetch,timeout=15000}) {
     const base=new URL(url);
     if(base.protocol!=='https:' || base.username || base.password || base.search || base.hash) throw jiraError('INVALID_SITE','请使用有效的 HTTPS JIRA 地址。');
     this.url=base.href.replace(/\/$/,'');
     this.username=username;
+    this.userKey=userKey;
     this.token=token;
     this.projectKey=project;
     this.request=request;
     this.timeout=timeout;
   }
 
-  async call(path,{method='GET',body}={}) {
+  async call(path,{method='GET',body,fieldErrors=false}={}) {
     const target=new URL(this.url+'/'+path.replace(/^\//,''));
     const headers={Accept:'application/json',Authorization:'Basic '+Buffer.from(this.username+':'+this.token).toString('base64')};
     if(body!==undefined) headers['Content-Type']='application/json';
@@ -26,7 +62,11 @@ export class JiraClient {
     if(result.status>=300&&result.status<400) throw jiraError('REDIRECT','JIRA 地址发生跳转，请核对站点。');
     if(!result.ok) {
       const reason={400:['FIELDS','JIRA 字段不合法，请返回填报修正。'],401:['AUTH','JIRA 登录已过期，请更新 Token。'],403:['PERMISSION','当前账号没有执行此操作的权限。'],404:['NOT_FOUND','工单不存在或当前账号不可访问。']}[result.status];
-      throw jiraError(reason?.[0]||'REMOTE',reason?.[1]||'JIRA 未接受请求，请核对字段或稍后重试。',writesRemote&&result.status>=500);
+      const error=jiraError(reason?.[0]||'REMOTE',reason?.[1]||'JIRA 未接受请求，请核对字段或稍后重试。',writesRemote&&result.status>=500);
+      if(fieldErrors&&result.status===400) {
+        error.message=await creationFieldError(result,headers.Authorization,this.token)||error.message;
+      }
+      throw error;
     }
     if(result.status===204) return null;
     if(!String(result.headers.get('content-type')||'').includes('json')) throw jiraError('INVALID_RESPONSE','JIRA 返回了登录页或无法识别的内容。');
@@ -37,12 +77,22 @@ export class JiraClient {
   async connect() {
     const user=await this.call('/rest/api/2/myself');
     if(!user.name || !user.key || !user.timeZone) throw jiraError('IDENTITY','无法确认当前 JIRA 账号及工作时区。');
-    const project=await this.call('/rest/api/2/project/'+encodeURIComponent(this.projectKey));
+    const project=await this.getProject({refresh:true});
     const types=await this.listTypes();
     this.identity={name:user.name,key:user.key,timeZone:user.timeZone,displayName:user.displayName||user.name};
-    this.project={id:project.id,key:project.key};
     this.types=types;
-    return {user:this.identity,project:this.project,types};
+    return {user:this.identity,project:{id:project.id,key:project.key},types};
+  }
+
+  async getProject({refresh=false}={}) {
+    if(refresh||!this.project)this.project=await this.call('/rest/api/2/project/'+encodeURIComponent(this.projectKey));
+    return this.project;
+  }
+
+  async getWorklogParent(key) {
+    const issue=await this.getIssue(key);
+    requireWorklogParent(issue,this.projectKey,await this.getProject());
+    return issue;
   }
 
   async listTypes() {
@@ -71,8 +121,17 @@ export class JiraClient {
   async searchIssues(query) {
     const escaped=jqlText(String(query).trim());
     const term=/^[A-Z][A-Z0-9_]*-\d+$/i.test(query.trim())?'key = '+escaped:'summary ~ '+escaped;
-    const issues=await this.search('project = '+jqlText(this.projectKey)+' AND issuetype = 10001 AND ('+term+') ORDER BY updated DESC');
+    const types=worklogParentTypes(await this.getProject());
+    const issues=await this.search('project = '+jqlText(this.projectKey)+' AND issuetype in ('+types.join(',')+') AND ('+term+') ORDER BY updated DESC');
     return issues.map(normalizeIssue);
+  }
+
+  /** 父单详情中的子任务是摘要，使用搜索读取真实经办人和状态。 */
+  async listOwnSubtasks(parent) {
+    const issues=await this.search('project = '+jqlText(this.projectKey)+' AND parent = '+jqlText(parent)+' AND assignee = currentUser()',
+      'summary,issuetype,parent,project,assignee,status');
+    const user=this.identity || {name:this.username,key:this.userKey};
+    return issues.map(normalizeIssue).filter(issue=>isIssueAssignee(issue,user));
   }
 
   async searchMonthly(query='') {
@@ -92,9 +151,14 @@ export class JiraClient {
     return result.projects[0]?.issuetypes[0]?.fields||{};
   }
 
-  async createIssue(fields) {
-    const result=await this.call('/rest/api/2/issue',{method:'POST',body:{fields}});
-    return this.getIssue(result.key);
+  async createIssue(fields,onCreated) {
+    const result=await this.call('/rest/api/2/issue',{method:'POST',body:{fields},fieldErrors:true});
+    // Jira 已接收创建，回读失败时交给提交器查找已创建的工单。
+    try {
+      await onCreated?.(result.key);
+      return await this.getIssue(result.key);
+    }
+    catch { throw jiraError('UNCERTAIN','工单创建结果待核对。',true); }
   }
 
   async listWorklogs({issue,day}) {
@@ -151,7 +215,7 @@ export class JiraClient {
 function jqlText(value) { return '"'+String(value).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"'; }
 function normalizeIssue(value) {
   const f=value.fields||{};
-  return {id:String(value.id),key:value.key,title:f.summary||'',typeId:f.issuetype?.id,project:f.project?.key,assignee:f.assignee?.key||f.assignee?.name,assigneeName:f.assignee?.name,parent:f.parent?.key,subtasks:(f.subtasks||[]).map(item=>({id:String(item.id),key:item.key,title:item.fields?.summary||'',typeId:item.fields?.issuetype?.id,status:item.fields?.status?.name||'',statusCategory:item.fields?.status?.statusCategory?.key||''})),created:f.created,tenant:f.customfield_10301,businessLine:f.customfield_13801};
+  return {id:String(value.id),key:value.key,title:f.summary||'',typeId:f.issuetype?.id,project:f.project?.key,assignee:f.assignee?.key||f.assignee?.name,assigneeName:f.assignee?.name,parent:f.parent?.key,status:f.status?.name||'',statusCategory:f.status?.statusCategory?.key||'',subtasks:(f.subtasks||[]).map(item=>({id:String(item.id),key:item.key,title:item.fields?.summary||'',typeId:item.fields?.issuetype?.id,status:item.fields?.status?.name||'',statusCategory:item.fields?.status?.statusCategory?.key||''})),created:f.created,tenant:f.customfield_10301,businessLine:f.customfield_13801};
 }
 export function jiraError(code,message,uncertain=false) { return Object.assign(new Error(message),{code,uncertain}); }
 export function worklogDay(started,timeZone) {

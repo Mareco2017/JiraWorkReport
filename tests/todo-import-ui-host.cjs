@@ -45,12 +45,13 @@ app.whenReady().then(async()=>{
    value={removed};
   }
   else if(name==='saveDraft'){const index=state.drafts.findIndex(row=>row.id===payload.record.id);if(index>=0)state.drafts[index]=payload.record;value=state;}
-  else if(name==='getIssue'){
-   if(payload.key==='EXEPD-101')value={key:'EXEPD-101',title:'需求',typeId:'10001',project:'EXEPD',subtasks:[{key:'EXEPD-105',title:'需求调研及分析',statusCategory:'new'},{key:'EXEPD-106',title:'概要设计及评审',statusCategory:'done'}]};
+  else if(name==='getIssue'||name==='listOwnSubtasks'){
+   const key=payload.parent||payload.key;
+   if(key==='EXEPD-101')value={key:'EXEPD-101',title:'需求',typeId:'10001',project:'EXEPD',subtasks:[{key:'EXEPD-105',title:'需求调研及分析',statusCategory:'new'},{key:'EXEPD-106',title:'概要设计及评审',statusCategory:'done'},{key:'EXEPD-107',title:'需求调研及分析',assigneeName:'other',statusCategory:'new'}]};
    else if(payload.key==='EXEPD-103')value={key:'EXEPD-103',title:'候选工单',typeId:'10001',project:'EXEPD',subtasks:[]};
-   else if(payload.key==='MONTH-1')value={key:'MONTH-1',title:'2026年11月综合工时单',typeId:'10002',project:'EXEPD',assignee:'tester',assigneeName:'tester',subtasks:[{key:'MONTH-2',title:'日常综合',statusCategory:'new'}]};
-   else if(name==='searchMonthly')value=[];
-   else value={key:payload.key,title:payload.key==='EXEPD-105'?'样例功能改造':payload.key==='EXEPD-106'?'样例说明补充':'需求',typeId:'10003',project:'EXEPD',parent:'EXEPD-101',subtasks:[]};
+   else if(key==='MONTH-1')value={key:'MONTH-1',title:'2026年11月综合工时单',typeId:'10002',project:'EXEPD',assignee:'tester',assigneeName:'tester',subtasks:[{key:'MONTH-2',title:'日常综合',statusCategory:'new'}]};
+   else value={key:payload.key,title:payload.key==='EXEPD-105'?'样例功能改造':payload.key==='EXEPD-106'?'样例说明补充':'需求',typeId:'10003',project:'EXEPD',parent:'EXEPD-101',assigneeName:'tester',subtasks:[]};
+   if(name==='listOwnSubtasks')value=value.subtasks.filter(row=>row.assigneeName!=='other');
   }
   else if(name==='searchMonthly')value=[];
  else if(name==='getBatch')value={id:'batch-1',running:false,items:[]};
@@ -127,6 +128,7 @@ app.whenReady().then(async()=>{
  assert.equal(await run("[...document.querySelectorAll('.subtask-options button')].some(b=>b.textContent.includes('概要设计及评审'))"),false,'默认不显示已完成');
  await run("var d=document.querySelector('.subtask-done-toggle input');d.checked=true;d.dispatchEvent(new Event('change'))");
  await wait("[...document.querySelectorAll('.subtask-options button')].some(b=>b.textContent.includes('概要设计及评审'))");
+ assert.equal(await run("document.querySelector('.subtask-options').textContent.includes('EXEPD-107')"),false,'手选列表不提供由他人经办的同名子任务');
  await run("[...document.querySelectorAll('.subtask-options button')].find(b=>b.textContent.includes('EXEPD-106')).click()");
  await wait("document.querySelector('[data-subtask]').value==='EXEPD-106'");
  assert.equal(commands.filter(c=>c.name==='saveDraft').at(-1).payload.record.subtaskSource,'manual');
@@ -141,6 +143,23 @@ app.whenReady().then(async()=>{
  await run("[...document.querySelectorAll('.subtask-options button')].find(b=>b.textContent.includes('MONTH-2')).click()");
  await wait("document.querySelector('[data-subtask]').value==='MONTH-2'");
  assert.equal(commands.filter(c=>c.name==='saveDraft').at(-1).payload.record.subtaskKey,'MONTH-2');
+
+ // 退回的手选记录同样带 createSubtask=false；两个清空入口都恢复创建许可。
+ const lastSaved=()=>commands.filter(c=>c.name==='saveDraft').at(-1).payload.record;
+ assert.equal(lastSaved().createSubtask,false);
+ await run("document.querySelector('[data-subtask]').value='';document.querySelector('[data-subtask]').dispatchEvent(new Event('change'))");
+ await wait("document.querySelector('[data-subtask]').value===''");
+ await pauseForSave();
+ assert.equal(lastSaved().createSubtask,true);
+ await run("document.querySelector('[data-subtask]').value='MONTH-2';document.querySelector('[data-subtask]').dispatchEvent(new Event('change'))");
+ await run("document.querySelector('[data-subtask-pick]').click()");
+ await wait("Boolean(document.querySelector('.subtask-options [data-auto]'))");
+ await run("document.querySelector('.subtask-options [data-auto]').click()");
+ await pauseForSave();
+ assert.equal(lastSaved().createSubtask,true);
+ async function pauseForSave(){
+  for(let i=0;i<100&&!lastSaved().createSubtask;i++)await new Promise(resolve=>setTimeout(resolve,15));
+ }
 
  // 完整工单号直接输入：搜索为空时按编号补一次解析，且选中后不误报未找到
  await run("var t=document.querySelector('[data-field=type]');t.value='需求分析';t.dispatchEvent(new Event('change'));");

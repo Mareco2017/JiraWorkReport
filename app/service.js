@@ -1,3 +1,4 @@
+import {selectMonth} from './worklogs.js';
 import {PersonalTodoService,todoCommands} from './todos.js';
 import {BatchImportService,todoEntryRecordId} from './batch-import.js';
 import {refreshTodoDraft,todoWorkLogOrigin} from './todo-data.js';
@@ -117,7 +118,7 @@ export class WorkbenchService {
     });
   }
   async call(command, data = {}) {
-    const commands = new Set([...todoCommands,'initialize','saveDraft','deleteDraft','deleteRecord','updateRecord','saveCommonTypes','searchIssues','getIssue','listTypes','searchMonthly','testJira','saveJira','listDocuments','readDocument','parseImport','importTodos','chooseNotes','chooseExecutable','testAgent','saveAgent','suggest','bindMonth','startSubmission','getBatch','retry','returnToDrafts','openIssue','syncTodoDrafts']);
+    const commands = new Set([...todoCommands,'initialize','saveDraft','deleteDraft','deleteRecord','updateRecord','saveCommonTypes','searchIssues','getIssue','listOwnSubtasks','listTypes','searchMonthly','findMonthly','testJira','saveJira','listDocuments','readDocument','parseImport','importTodos','chooseNotes','chooseExecutable','testAgent','saveAgent','suggest','bindMonth','startSubmission','getBatch','retry','returnToDrafts','openIssue','syncTodoDrafts']);
     if (!commands.has(command)) throw new Error('不支持的工作台操作');
     // 待办工时的改删需要同时触及当前工作区草稿或远端工时，因此走服务层而不是纯待办服务。
     if(command==='todoUpdateWorkLog'||command==='todoDeleteWorkLog') return this.changeWorkLog(command,data);
@@ -239,8 +240,13 @@ export class WorkbenchService {
     if(command==='returnToDrafts') return (await this.submitter(config)).returnToDrafts(data.batchId);
     const jira=await this.client(config);
     if(command==='searchIssues') return jira.searchIssues(data.query || '');
+    if(command==='findMonthly'){
+      const {user}=await jira.connect();
+      return selectMonth(await jira.searchMonthly(),data.month,scope,user)||null;
+    }
     if(command==='searchMonthly'){await jira.connect();return jira.searchMonthly(data.query || '');}
-    if(command==='getIssue') return jira.getIssue(data.key);
+    if(command==='getIssue') return data.parent===true?jira.getWorklogParent(data.key):jira.getIssue(data.key);
+    if(command==='listOwnSubtasks') return jira.listOwnSubtasks(data.parent);
     if(command==='listTypes') return jira.listTypes();
     if(command==='openIssue') {
       if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(data.key) || !data.key.startsWith(scope.project+'-')) throw new Error('工单号无效');

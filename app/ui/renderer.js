@@ -1,6 +1,6 @@
 import {mountTodo} from './todo/view.js';
 import {templates} from './templates.js';
-import {typeMapping,monthlyTasks,requirementTasks,taskForType,isMonthlyType,validateRecord,isCompletedItem,HOUR_CHOICES,HOURS_ERROR,hoursValid} from '../worklogs.js';
+import {typeMapping,monthlyTasks,requirementTasks,taskForType,isMonthlyType,validateRecord,isCompletedItem,matchingSubtasks,isIssueAssignee,HOUR_CHOICES,HOURS_ERROR,hoursValid} from '../worklogs.js';
 import {bindIssueSearch,closeIssueSearch,refreshIssueClear} from './issue-input.js';
 import {openRecordEditor} from './record-editor.js';
 import {bindWorkDate,closeCalendar,labelDay,workDateMarkup} from './work-date.js';
@@ -10,14 +10,8 @@ const main=$('#content');
 const defaultCommonTypes=['需求分析','需求分析评审','概要设计','规格撰写','4.0应用开发','日常综合'];
 let snapshot, page='todo', types=Object.keys(typeMapping), selectedType='需求分析', issueSelection=null, selectedSubtask=null, selectedTask='', taskEdited=false, selectedFile=null, noteRecords=[], step=1, activeBatch=null;
 const escapeText=value=>String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const issueCache=new Map();
-async function cachedIssue(key) {
- if(issueCache.has(key))return issueCache.get(key);
- const issue=await call('getIssue',{key});
- issueCache.set(key,issue);
- return issue;
-}
-const monthlySubtaskCache=new Map();
+// 日填报重绘不会重复查询同一父单；切页时刷新经办人和连接状态。
+const dailyOwnedSubtasks=new Map();
 const hoursButtonsHtml=()=>HOUR_CHOICES.map(value=>'<button type="button" class="chip" data-hours="'+value+'">'+value+'</button>').join('')+'<input id="hours" aria-label="自定义耗时" type="number" min="0.25" step="0.25" required>';
 const completedDay=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleDateString('sv-SE');};
 let toastTimer;
@@ -105,7 +99,9 @@ function clearFieldError(field){
 function clearEntryErrors(){for(const field of Object.keys(errorTargets))clearFieldError(field);}
 // 工单输入框的查询与详情由页面注入；日填报和批量两处调用点共用同一实现，控件本身不持有 IPC。
 const searchIssueRows=async query=>{const response=await call('searchIssues',{query});return response.issues || response;};
-const loadIssueDetail=key=>call('getIssue',{key});
+const loadIssueDetail=key=>call('getIssue',{key,parent:true});
+const loadOwnSubtasks=parent=>call('listOwnSubtasks',{parent});
+const wrongSubtaskOwner='该子任务的经办人不是当前账号，请更换编号，或清空编号后自动匹配。';
 const reportIssueError=error=>toast(error.message);
 // 连接行与状态点常驻；刷新业务快照时仅更新真正改变的文字和状态。
 function updateConnection(row,label,configured){
@@ -145,6 +141,7 @@ async function navigate(next){
  }
  closeCalendar();closeIssueSearch();document.querySelector('.hours-popover')?.remove();
  page=next;
+ if(page==='daily')dailyOwnedSubtasks.clear();
  // 待办不依赖initialize；原工时快照和缓存继续归原页面管理。
  if(page==='todo'){
   document.querySelectorAll('[data-page]').forEach(button=>button.classList.toggle('active',button.dataset.page===page));
@@ -233,48 +230,93 @@ function renderTask(){
  else if(wasReadonly){input.value='';painted=true;}
  $('#monthlyStatus').hidden=!monthly;
  $('#monthlyStatus').textContent=binding?(optional?'使用月度工单 · ':'已创建 · ')+binding.key+' · '+binding.title:(optional?'未指定需求单时使用 ':'')+day.slice(0,7)+' 综合工时单 · 提交时查找或创建';
- const existing=monthly?(binding?monthlySubtaskCache.get(binding.key)||[]:[]):(issueSelection?.subtasks||[]);
- const exists=existing.some(row=>(row.title||row.fields?.summary)===selectedTask);
- $('#taskNameHelp').innerHTML=subtaskHelp('taskNote','子任务名称',exists?'已存在同名子任务，提交时复用':'提交时自动创建同名子任务');
- $('#subtasks').innerHTML='<input id="taskName" maxlength="255" autocomplete="off" value="'+escapeText(selectedTask)+'" placeholder="填写子任务名称"><p class="field-error" id="task-error" role="alert" hidden></p>';
- $('#taskName').oninput=event=>{selectedTask=event.target.value;taskEdited=true;clearFieldError('task');};
- if(monthly&&!optional&&binding&&!monthlySubtaskCache.has(binding.key)){
-  monthlySubtaskCache.set(binding.key,[]);
-  call('getIssue',{key:binding.key}).then(issue=>{monthlySubtaskCache.set(binding.key,issue.subtasks||[]);if(page==='daily')renderTask();}).catch(()=>{});
+ const parentKey=monthly?binding?.key:issueSelection?.key;
+ if(parentKey&&!dailyOwnedSubtasks.has(parentKey)){
+  const entry={rows:[],pending:true};
+  dailyOwnedSubtasks.set(parentKey,entry);
+  loadOwnSubtasks(parentKey).then(rows=>{entry.rows=rows;})
+   .catch(error=>{entry.error='读取本人经办的子任务失败：'+error.message;})
+   .finally(()=>{
+    entry.pending=false;
+    const choice=$('#subtaskChoice');
+    if(page!=='daily'||choice?.dataset.parent!==parentKey||dailyOwnedSubtasks.get(parentKey)!==entry)return;
+    // 查询期间可以直接输入编号，保留原输入节点、光标及尚未触发 change 的文本。
+    const input=$('#subtaskInput');
+    if(input&&document.activeElement===input){
+      const hint=choice.querySelector('[role="status"]');
+      if(hint)hint.textContent=entry.error||'';
+      return;
+    }
+    renderSubtaskChoice(selectedTask,monthly,entry);
+   });
  }
- renderSubtaskChoice(selectedTask,monthly,binding);
+ $('#subtaskChoice').dataset.parent=parentKey||'';
+ const children=dailyOwnedSubtasks.get(parentKey);
+ $('#taskNameHelp').innerHTML=subtaskHelp('taskNote','子任务名称','仅自动复用本人经办且名称完全一致的子任务');
+ $('#subtasks').innerHTML='<input id="taskName" maxlength="255" autocomplete="off" value="'+escapeText(selectedTask)+'" placeholder="填写子任务名称"><p class="field-error" id="task-error" role="alert" hidden></p>';
+ $('#taskName').oninput=event=>{
+  selectedTask=event.target.value;taskEdited=true;clearFieldError('task');
+  renderSubtaskChoice(selectedTask,monthly,children);
+ };
+ renderSubtaskChoice(selectedTask,monthly,children);
  // 月单只读回填、选中回填、切类型清空都是程序化改写：把值固定成“已选中”，并收掉旧的工单红边。
  if(painted){input.dataset.picked=input.value;clearFieldError('issue');}
  refreshIssueClear(input);
 }
 // 子任务工单：能拿到该工单子任务时下拉，取不到时手填；留空仍走自动匹配/创建。
-function renderSubtaskChoice(task,monthly,binding){
+function renderSubtaskChoice(task,monthly,children){
  const host=$('#subtaskChoice');
  if(!host)return;
- const source=monthly?(binding?monthlySubtaskCache.get(binding.key)||[]:[]):(issueSelection?.subtasks||[]);
- const options=source.filter(row=>(row.title||'').trim());
- const current=selectedSubtask?.key||'';
- // 已确认：日填报始终展示全部子任务（含已完成），不再提供开关。
- const visible=options;
- const help=subtaskHelp('subtaskNumberNote','子任务工单号','留空自动匹配或创建');
- if(current&&!visible.some(row=>row.key===current)){
-  const chosen=options.find(row=>row.key===current);if(chosen)visible.unshift(chosen);
+ // 本人经办的已完成子任务仍可用于填报。
+ const visible=(children?.rows||[]).filter(row=>row.title.trim());
+ const matches=matchingSubtasks(visible,task.trim());
+ // 默认选项也保存其预览编号，最终提交仍会重新核对；手选允许不同名称。
+ if(!selectedSubtask||selectedSubtask.source==='auto'){
+  if(!children?.pending || selectedSubtask?.title!==task.trim()){
+   selectedSubtask=matches.length===1?{...matches[0],source:'auto'}:null;
+  }
  }
+ const current=selectedSubtask?.source==='auto'?'':selectedSubtask?.key||'';
+ const automatic=matches.length===1?'自动复用 '+matches[0].key:matches.length>1?'有多个本人经办的同名子任务，请选择':'自动匹配或创建「'+task+'」';
+ const help=subtaskHelp('subtaskNumberNote','子任务工单号','留空自动匹配或创建');
+
  if(visible.length&&(!current||visible.some(row=>row.key===current))){
-  host.innerHTML='<div class="label-row has-help"><label for="subtaskSelect">子任务工单号</label>'+help+'</div><select id="subtaskSelect" aria-label="选择子任务工单"><option value="">自动匹配或创建「'+escapeText(task)+'」</option>'+visible.map(row=>'<option value="'+escapeText(row.key)+'" '+(row.key===current?'selected':'')+'>'+escapeText(row.key+' · '+row.title+(row.statusCategory==='done'?'（已完成）':''))+'</option>').join('')+'</select>';
+  host.innerHTML='<div class="label-row has-help"><label for="subtaskSelect">子任务工单号</label>'+help+'</div><select id="subtaskSelect" aria-label="选择子任务工单"><option value="">'+escapeText(automatic)+'</option>'+visible.map(row=>'<option value="'+escapeText(row.key)+'" '+(row.key===current?'selected':'')+'>'+escapeText(row.key+' · '+row.title+(row.statusCategory==='done'?'（已完成）':''))+'</option>').join('')+'</select>';
   $('#subtaskSelect').onchange=event=>{
    const key=event.target.value,row=visible.find(item=>item.key===key);
    selectedSubtask=key?{key,title:row?.title||''}:null;renderTask();
   };
  }else{
   host.innerHTML='<div class="label-row has-help"><label for="subtaskInput">子任务工单号</label>'+help+'</div><input id="subtaskInput" autocomplete="off" placeholder="例如 EXEPD-105" value="'+escapeText(current)+'">'+(selectedSubtask?.key?'<p class="target-note">已选：'+escapeText(selectedSubtask.title||selectedSubtask.key)+(monthly?' · 提交时校验月度归属':'')+'</p>':'');
+  $('#subtaskInput').oninput=event=>{
+   const key=event.target.value.trim().toUpperCase();
+   selectedSubtask=key?{key,title:'',source:'manual'}:null;
+  };
+  $('#subtaskInput').onblur=()=>{
+   if(!selectedSubtask&&children?.rows.length)renderSubtaskChoice(selectedTask,monthly,children);
+  };
   $('#subtaskInput').onchange=event=>{
    const key=event.target.value.trim().toUpperCase();
    selectedSubtask=key?{key,title:''}:null;renderTask();
    if(!key)return;
-   call('getIssue',{key}).then(issue=>{if(selectedSubtask?.key===key){selectedSubtask={key,title:issue.title||''};renderTask();}}).catch(()=>{});
+   call('getIssue',{key}).then(issue=>{
+    if(selectedSubtask?.key!==key)return;
+    selectedSubtask={key,title:issue.title||'',error:subtaskOwnerError(issue)};
+    renderTask();
+   }).catch(()=>{});
   };
  }
+ const message=selectedSubtask?.error||children?.error||(children?.pending?'正在读取本人经办的子任务…':'');
+ if(message){
+  const hint=document.createElement('p');hint.className='target-note';hint.setAttribute('role','status');
+  hint.textContent=message;host.append(hint);
+ }
+}
+
+function subtaskOwnerError(issue) {
+ const account=snapshot.config.jira;
+ if(issue.typeId==='10003'&&!isIssueAssignee(issue,{key:account.userKey,name:account.username}))return wrongSubtaskOwner;
+ return '';
 }
 function daily(){
  // 工时快捷块由统一常量生成，避免模板与校验规则各写一份。
@@ -299,12 +341,12 @@ function daily(){
  $('#issue').addEventListener('change',safe(async()=>{
   const key=$('#issue').value.trim().split(/\s+/)[0];
   if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)||issueSelection?.key===key)return;
-  const issue=await call('getIssue',{key});
+  const issue=await loadIssueDetail(key);
   issueSelection=issue;selectedSubtask=null;renderTask();
  }));
  $('#entry').onsubmit=safe(async event=>{
   event.preventDefault();const task=String($('#taskName')?.value||'').trim(),monthly=isMonthlyType(selectedType,Boolean(issueSelection?.key));
-  const record={id:$('#entry').dataset.editId || undefined,day:$('#date').value,title:$('#description').value,hours:$('#hours').value,type:selectedType,task,taskSource:taskEdited?'manual':'auto',issue:monthly?'':issueSelection?.key,issueTitle:monthly?'':issueSelection?.title,subtaskKey:selectedSubtask?.key||'',subtaskTitle:selectedSubtask?.title||'',source:'按天填报'};
+  const record={id:$('#entry').dataset.editId || undefined,day:$('#date').value,title:$('#description').value,hours:$('#hours').value,type:selectedType,task,taskSource:taskEdited?'manual':'auto',issue:monthly?'':issueSelection?.key,issueTitle:monthly?'':issueSelection?.title,subtaskKey:selectedSubtask?.key||'',subtaskTitle:selectedSubtask?.title||'',subtaskSource:selectedSubtask?(selectedSubtask.source||'manual'):'',source:'按天填报'};
   try{
    if(requirementTasks[selectedType]&&$('#issue').value.trim()&&!issueSelection?.key)throw Object.assign(new Error('请选择候选需求单，或清空后使用月度工单'),{field:'issue'});
    validateRecord(record,{today:snapshot.today});if(!types.includes(record.type))throw new Error('请选择当前可用的工时类型');
@@ -332,7 +374,7 @@ function renderQueue(){
     $('#entry').dataset.editId=row.id;$('#date').value=row.day;paintDailyDate(row.day);$('#description').value=row.title;$('#hours').value=row.hours;selectedType=row.type;
     // Returned monthly rows can contain the resolved parent key; only a requirement task represents a user-picked requirement.
     issueSelection=row.issue&&!isMonthlyType(row.type,Boolean(row.issue))?{key:row.issue,title:row.issueTitle}:null;
-    selectedSubtask=row.subtaskKey?{key:row.subtaskKey,title:row.subtaskTitle||''}:null;
+    selectedSubtask=row.subtaskKey?{key:row.subtaskKey,title:row.subtaskTitle||'',source:row.subtaskSource||'manual'}:null;
     selectedTask=row.task||'';taskEdited=row.taskSource==='manual'||Boolean(row.task&&row.task!==taskForType(row.type,!isMonthlyType(row.type,Boolean(row.issue))));
     $('#issue').value=issueSelection?.key||'';renderDailyTypes();renderTask();
    };
@@ -629,13 +671,8 @@ async function monthlyParentKey(row){
  const month=String(row.day||snapshot.today||'').slice(0,7);
  const binding=snapshot.state.bindings?.[month];
  if(binding?.key)return binding.key;
- try{
-  const result=await call('searchMonthly',{query:''});
-  const list=Array.isArray(result)?result:(result.issues||[]);
-  const [year,number]=month.split('-').map(Number);
-  const pattern=new RegExp('(?:^|[^0-9])'+year+'年0?'+number+'月');
-  return list.find(item=>pattern.test(item.title||'')&&/综合|工时/.test(item.title||''))?.key||'';
- }catch{return '';}
+ const issue=await call('findMonthly',{month});
+ return issue?.key||'';
 }
 // 批量行的子任务下拉：按当前工单（或综合工时单）拉取，默认不含已完成；选择后写回该行。
 async function openSubtaskPicker(anchor,row,apply){
@@ -643,7 +680,7 @@ async function openSubtaskPicker(anchor,row,apply){
  let issueKey=row.issue;
  if(monthly)issueKey=await monthlyParentKey(row);
  if(!issueKey){toast(monthly?'当月还没有综合工时单，可先手填子任务号':'请先选择工单');return;}
- let showDone=false,keyword='',issue=null;
+ let showDone=false,keyword='',children=null;
  const panel=document.createElement('div');panel.className='subtask-picker row-popover';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','选择子任务工单');
  panel.innerHTML='<header><strong>选择子任务工单</strong><button type="button" data-close aria-label="关闭">×</button></header>'+
   '<label class="subtask-done-toggle"><input type="checkbox" data-done> 显示已完成</label>'+
@@ -651,8 +688,8 @@ async function openSubtaskPicker(anchor,row,apply){
   '<div class="subtask-options" data-options><div class="subtask-picker-empty">正在读取子任务…</div></div>';
  const options=panel.querySelector('[data-options]');
  const render=()=>{
-  if(!issue){options.innerHTML='<div class="subtask-picker-empty">无法读取子任务，请直接输入工单号</div>';return;}
-  const list=(issue.subtasks||[]).filter(item=>(item.title||'').trim())
+  if(!children){options.innerHTML='<div class="subtask-picker-empty">无法读取子任务，请直接输入工单号</div>';return;}
+  const list=children.filter(item=>item.title.trim())
    .filter(item=>showDone||item.statusCategory!=='done')
    .filter(item=>!keyword||(item.key+' '+item.title).toLowerCase().includes(keyword));
   options.innerHTML='<button type="button" data-auto>自动匹配或创建「'+escapeText(row.task||'当前任务')+'」</button>'+
@@ -663,7 +700,7 @@ async function openSubtaskPicker(anchor,row,apply){
  panel.querySelector('[data-close]').onclick=closeBatchPopup;
  panel.querySelector('[data-done]').onchange=event=>{showDone=event.target.checked;render();};
  panel.querySelector('[data-search]').oninput=event=>{keyword=event.target.value.trim().toLowerCase();render();};
- cachedIssue(issueKey).then(result=>{issue=result;render();}).catch(()=>render());
+ loadOwnSubtasks(issueKey).then(rows=>{children=rows;render();}).catch(()=>render());
  placeBatchPopup(anchor,panel);
 }
 function renderBatchRows(){
@@ -689,24 +726,26 @@ function renderBatchRows(){
     tr.querySelector('[data-issue]').classList.toggle('missing',!row.issue&&!row.subtaskKey&&!isMonthlyType(row.type,Boolean(row.issue)));
      const subtaskInput=tr.querySelector('[data-subtask]');const badSubtask=Boolean(row.subtaskKey)&&!/^[A-Z][A-Z0-9_]*-\d+$/.test(row.subtaskKey);
      subtaskInput.classList.toggle('invalid',badSubtask);
-     const subtaskHint=tr.querySelector('.subtask-hint');subtaskHint.textContent=badSubtask?'子任务号格式不正确':(row.subtaskKey?((row.subtaskTitle||'提交时校验')+(row.issue?' · 以子任务所属工单为准':'')):(row.subtaskHint||''));
+     const subtaskHint=tr.querySelector('.subtask-hint');subtaskHint.textContent=badSubtask?'子任务号格式不正确':(row.subtaskHint||(row.subtaskKey?((row.subtaskTitle||'提交时校验')+(row.issue?' · 以子任务所属工单为准':'')):''));
    };
    // 按工单已有子任务名自动带入子任务工单；只认唯一匹配，手填值不覆盖。
    const autoFill=async()=>{
     if(!row.issue||!row.task||row.subtaskKey||row.subtaskSource==='manual')return;
     const {issue:key,task}=row;
     try{
-     const issue=await cachedIssue(key);
+     const subtasks=await loadOwnSubtasks(key);
      if(row.issue!==key||row.task!==task||row.subtaskSource==='manual')return;
-     const matches=(issue.subtasks||[]).filter(item=>item.title===task);
+     const matches=matchingSubtasks(subtasks,task.trim());
      if(matches.length===1){
       row.subtaskKey=matches[0].key;row.subtaskTitle=matches[0].title;row.subtaskSource='auto';row.subtaskHint='';
       const field=tr.querySelector('[data-subtask]');if(field)field.value=row.subtaskKey;
       markMissing();safe(save)();
-     }else if(matches.length>1){
-      row.subtaskHint='存在多个同名子任务，请手填工单号';markMissing();
+     }else{
+      row.subtaskHint=matches.length>1?'存在多个本人经办的同名子任务，请指定工单号':'';markMissing();
      }
-    }catch{ /* 取不到子任务列表时保持手填，不影响提交 */ }
+    }catch(error){
+     if(row.issue===key&&row.task===task&&row.subtaskSource!=='manual'){row.subtaskHint='读取本人经办的子任务失败：'+error.message;markMissing();}
+    }
    };
    // 只清理自动匹配；手填编号代表用户明确指定了本条去向。
    const clearAutomaticSubtask=()=>{
@@ -759,28 +798,33 @@ function renderBatchRows(){
    tr.querySelector('[data-day]').onclick=()=>openBatchCalendar(tr.querySelector('[data-day]'),row);
    const subtaskField=tr.querySelector('[data-subtask]');
    const verifySubtask=async()=>{
-    if(!row.subtaskKey||!/^[A-Z][A-Z0-9_]*-\d+$/.test(row.subtaskKey)){markMissing();return;}
-    try{const issue=await call('getIssue',{key:row.subtaskKey});row.subtaskTitle=issue.title||'';}catch{row.subtaskTitle='';}
+    if(row.subtaskSource!=='manual'||!row.subtaskKey||!/^[A-Z][A-Z0-9_]*-\d+$/.test(row.subtaskKey)){markMissing();return;}
+    const key=row.subtaskKey;
+    try{
+     const issue=await call('getIssue',{key});
+     if(row.subtaskKey!==key)return;
+     row.subtaskTitle=issue.title||'';row.subtaskHint=subtaskOwnerError(issue);
+    }catch{if(row.subtaskKey!==key)return;row.subtaskTitle='';}
     markMissing();safe(save)();
    };
    subtaskField.onchange=()=>{
     const value=subtaskField.value.trim().toUpperCase();
-    row.subtaskKey=value;row.subtaskTitle='';row.subtaskSource=value?'manual':'';row.subtaskHint='';
+    row.subtaskKey=value;row.subtaskTitle='';row.subtaskSource=value?'manual':'';row.subtaskHint='';row.createSubtask=!value;
     subtaskField.value=row.subtaskKey;markMissing();safe(save)();
     if(row.subtaskKey)verifySubtask();else autoFill();
    };
    subtaskField.onblur=()=>verifySubtask();
-   tr.querySelector('[data-subtask-pick]').onclick=()=>openSubtaskPicker(tr.querySelector('[data-subtask-pick]'),row,(key,title)=>{
-    row.subtaskKey=key;row.subtaskTitle=title||'';row.subtaskSource=key?'manual':'';row.subtaskHint='';
+   tr.querySelector('[data-subtask-pick]').onclick=safe(()=>openSubtaskPicker(tr.querySelector('[data-subtask-pick]'),row,(key,title)=>{
+    row.subtaskKey=key;row.subtaskTitle=title||'';row.subtaskSource=key?'manual':'';row.subtaskHint='';row.createSubtask=!key;
     subtaskField.value=key;markMissing();safe(save)();
-   });
+   }));
 
    const hours=tr.querySelector('[data-field=hours]');hours.addEventListener('blur',updateBatchTotals);hours.onfocus=()=>setTimeout(()=>{if(document.activeElement===hours&&document.contains(hours))openBatchHours(hours,row);},0);hours.onclick=()=>openBatchHours(hours,row);
    const input=tr.querySelector('[data-issue]');
 input.addEventListener('change',safe(async()=>{
     const key=input.value.trim().split(/\s+/)[0];
     if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)||row.issue===key)return;
-    const issue=await cachedIssue(key);
+    const issue=await loadIssueDetail(key);
     row.issue=issue.key;row.issueTitle=issue.title;row.issueQuery='';
     clearAutomaticSubtask();
     markMissing();safe(save)();autoFill();
@@ -935,12 +979,12 @@ async function showBatch(batch,{open=false}={}){
   footer.querySelector('.result-history').onclick=safe(async event=>{event.preventDefault();close();await navigate('history');});
   footer.querySelector('[data-return]').onclick=safe(async()=>{
    if(unfinished)return restoreUnfinished(batch);
-   close();await refresh();
-   if(page==='daily')renderQueue();
-   if(page==='history')history();
-   if(page!=='batch')await navigate('batch');
-   resetBatchHome();
-   showToast('已返回批量填报');
+   // 结果抽屉也能从记录页打开，返回目的地取决于提交来源。
+   const origin=batchSource(batch).startsWith('batch/')?'batch':'daily';
+   close();activeBatch=null;
+   if(page===origin)await refresh();else await navigate(origin);
+   if(origin==='daily')renderQueue();else resetBatchHome();
+   toast(origin==='daily'?'已返回工时填报':'已返回批量填报');
   });
  }
  const labels={waiting:'待提交',creating:'正在创建',submitting:'提交中',retrying:'重试中',success:'已登记',failed:'失败',uncertain:'待核对',duplicate:'疑似重复',deleted:'已删除'};
@@ -953,7 +997,7 @@ async function showBatch(batch,{open=false}={}){
   if(['failed','duplicate','uncertain'].includes(item.status)){
    const button=document.createElement('button');button.className='result-action';
    const repairOnly=item.status==='failed'&&item.retryable===false;
-   button.textContent=item.status==='uncertain'?'核对结果':item.status==='duplicate'?'确认仍要登记':repairOnly?'返回修正':'重试';
+   button.textContent=item.status==='uncertain'?(item.phase==='creating'?'核对工单并继续提交':'核对结果'):item.status==='duplicate'?'确认仍要登记':repairOnly?'返回修正':'重试';
    button.disabled=batch.running;
    button.onclick=safe(async()=>{
     if(repairOnly)return restoreUnfinished(batch);

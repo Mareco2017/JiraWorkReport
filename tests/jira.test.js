@@ -127,3 +127,74 @@ test('monthly search finds a story by exact key and title while keeping project 
  assert(queries[1].includes('summary ~ "2026年11月综合工时"'));
  assert(queries[2].includes('summary ~ "工时"'));
 });
+
+test('需求工单搜索和直接选单采用同一组类型，内部优化从项目清单取得',async()=>{
+ const queries=[];
+ const types=[['10001','故事'],['10100','新功能'],['10002','任务'],['11300','平台机制'],['12901','内部优化'],['10004','缺陷']];
+ const issue=([id,name],index)=>({id:String(index),key:'DEMO-'+index,fields:{summary:name,issuetype:{id,name},project:{key:'DEMO'}}});
+ const issues=types.map(issue);
+ const client=new JiraClient({url:'https://jira.example.test',username:'alice',token:'sample',request:async address=>{
+  const url=new URL(address);
+  if(url.pathname.endsWith('/project/DEMO'))return response({issueTypes:types.map(([id,name])=>({id,name}))});
+  if(url.pathname.endsWith('/search')){
+   const jql=url.searchParams.get('jql');queries.push(jql);
+   const allowed=jql.match(/issuetype in \(([^)]+)\)/)[1].split(',');
+   const rows=issues.filter(row=>allowed.includes(row.fields.issuetype.id));
+   return response({total:rows.length,issues:rows});
+  }
+  return response(issues[Number(url.pathname.at(-1))]);
+ }});
+ assert.deepEqual((await client.searchIssues('优化')).map(row=>row.typeId),types.slice(0,5).map(([id])=>id));
+ await client.searchIssues('DEMO-4');
+ assert.match(queries[0],/summary ~ "优化"/);
+ assert.match(queries[1],/key = "DEMO-4"/);
+ for(const row of issues.slice(0,5))assert.equal((await client.getWorklogParent(row.key)).key,row.key);
+ await assert.rejects(client.getWorklogParent('DEMO-5'),{code:'TARGET'});
+});
+
+test('子任务只读查询限定父单及本人，并保留完整标题和状态',async()=>{
+ const child=(id,assignee)=>({id,key:'DEMO-'+id,fields:{summary:'开发协同及验收',assignee,status:{statusCategory:{key:'done'}}}});
+ const client=new JiraClient({url:'https://jira.example.test',username:'alice',token:'sample',request:async(address,options)=>{
+  const query=new URL(address).searchParams;
+  assert.equal(options.method,'GET');
+  assert.match(query.get('jql'),/project = "DEMO" AND parent = "DEMO-8" AND assignee = currentUser\(\)/);
+  assert.match(query.get('fields'),/assignee,status/);
+  return response({total:3,issues:[child('1',user),child('2',{name:'bob'}),child('3',null)]});
+ }});
+ assert.deepEqual((await client.listOwnSubtasks('DEMO-8')).map(row=>[row.key,row.title,row.statusCategory]),[['DEMO-1','开发协同及验收','done']]);
+});
+
+test('创建工单的 400 保留字段与短原因，同时隐藏连接凭据',async()=>{
+ const client=new JiraClient({url:'https://jira.example.test',username:'alice',token:'sample',request:async()=>response({
+  errors:{reporter:'该字段无法设置',customfield_13801:'选项无效'},
+  errorMessages:['详细信息 sample']
+ },400)});
+ await assert.rejects(client.createIssue({}),error=>error.code==='FIELDS'&&
+  /报告人：该字段无法设置/.test(error.message)&&/业务线：选项无效/.test(error.message)&&!error.message.includes('sample'));
+});
+
+test('收到创建编号时先记录，再尝试读取工单详情',async()=>{
+ const order=[];
+ const client=new JiraClient({url:'https://jira.example.test',username:'alice',token:'sample',request:async(url,options)=>{
+  if(options.method==='POST')return response({key:'DEMO-9'},201);
+  order.push('get');return response({},503);
+ }});
+ await assert.rejects(client.createIssue({},async key=>order.push(key)),{code:'UNCERTAIN'});
+ assert.deepEqual(order,['DEMO-9','get']);
+});
+
+test('新批次连接刷新项目启用的父单类型',async()=>{
+ let projectReads=0;
+ const client=new JiraClient({url:'https://jira.example.test',username:'alice',token:'sample',request:async url=>{
+  const path=new URL(url).pathname;
+  if(path.endsWith('/myself'))return response(user);
+  if(path.endsWith('/project/DEMO'))return response({id:'1',key:'DEMO',issueTypes:++projectReads===1?[]:[{id:'12700',name:'内部优化'}]});
+  if(path.endsWith('/work-attribute'))return response([{id:1,key:'_产品工时类型_',values:[]}]);
+  return response({id:'9',key:'DEMO-9',fields:{project:{key:'DEMO'},issuetype:{id:'12700'}}});
+ }});
+ await client.connect();
+ await assert.rejects(client.getWorklogParent('DEMO-9'),{code:'TARGET'});
+ await client.connect();
+ assert.equal((await client.getWorklogParent('DEMO-9')).key,'DEMO-9');
+ assert.equal(projectReads,2);
+});

@@ -31,6 +31,7 @@ app.whenReady().then(async()=>{
    if(['registered','registered_reopened'].includes(scene)){batch={id:'original-batch',items:rows().map((row,i)=>({...row,status:'success',targetKey:'DEMO-1024',worklogId:'existing-'+i})),running:false};value={source,records:[],outcome:'registered',batchId:batch.id};}
    else value={source:payload.kind==='paste'?{...source,id:'paste-key',kind:'paste',name:'手动粘贴内容'}:source,records:scene==='no_records'?[]:rows(),outcome:scene==='no_records'?'empty':'extracted'};
   }else if(name==='searchIssues')value=issues;
+  else if(name==='listOwnSubtasks')value=[];
   else if(name==='getIssue')value=issues[0];
   else if(name==='saveDraft')value=state;
   else if(name==='startSubmission'){

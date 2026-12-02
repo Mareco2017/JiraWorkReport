@@ -24,6 +24,12 @@ async function fixture(t) {
    if(path.endsWith('/project/DEMO'))return response({id:'10000',key:'DEMO'});
    if(path.endsWith('/work-attribute'))return response([{id:3,key:'_产品工时类型_',values:[{name:'需求分析',value:'需求分析会议'}]}]);
    if(path.endsWith('/issue/DEMO-1'))return response(issue);
+   if(path.endsWith('/search')){
+     const jql=new URL(url).searchParams.get('jql');
+     assert.match(jql,/parent = "DEMO-1" AND assignee = currentUser\(\)/);
+     return response({total:1,issues:[{id:'102',key:'DEMO-2',fields:{summary:'需求调研及分析',assignee:who}}]});
+   }
+   if(path.endsWith('/issue/DEMO-2'))return response({id:'102',key:'DEMO-2',fields:{issuetype:{id:'10003'},parent:issue,summary:'需求调研及分析',assignee:who}});
    if(path.endsWith('/issue/DEMO-2/worklog'))return response({total:logs.length,worklogs:logs});
    if(path.endsWith('/worklogs/')&&options.method==='POST'){
      const body=JSON.parse(options.body);posts.push(body);

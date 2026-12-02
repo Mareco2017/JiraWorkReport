@@ -285,7 +285,7 @@ test('A-04/A-05 来源变更拦截旧确认，删除失败项后跨重启不能�
  const e=(await f.todos.call('todoAddWorkLog',{todoId:id,workLog:entry(1)})).id;
  await f.store.saveConfig({jira:{url:scope.site,projectKey:scope.project,username:scope.user,keyRef:'k'}});
  const posts=[],parent={key:'EXEPD-1',typeId:'10001',project:'EXEPD',subtasks:[{key:'EXEPD-2',title:'需求调研及分析'}]};
- const jira={url:scope.site,projectKey:scope.project,identity:{name:scope.user},types:[{name:'需求分析'}],connect:async()=>({user:{name:scope.user}}),getIssue:async()=>parent,listWorklogs:async()=>[],submitWorklog:async row=>{posts.push(row);throw Error('暂时失败');}};
+ const jira={url:scope.site,projectKey:scope.project,identity:{name:scope.user},types:[{name:'需求分析'}],connect:async()=>({user:{name:scope.user}}),getWorklogParent:async()=>parent,getIssue:async()=>parent,listOwnSubtasks:async()=>parent.subtasks,listWorklogs:async()=>[],submitWorklog:async row=>{posts.push(row);throw Error('暂时失败');}};
  const open=()=>new WorkbenchService({store:f.store,createJira:()=>jira,createSubmission:(jira,hooks)=>new SubmissionService({store:f.store,jira,...hooks,today:()=>TODAY}),secrets:{get:async()=>'k'}});
  const fill=async service=>({...((await service.call('importTodos',{entryIds:[e]})).records[0]),type:'需求分析',task:'需求调研及分析',issue:'EXEPD-1'});
  let service=open();const original=await fill(service);

@@ -28,6 +28,7 @@ app.whenReady().then(async()=>{
   else if(name==='saveDraft'){const index=state.drafts.findIndex(row=>row.id===payload.record.id);if(index>=0)state.drafts[index]=payload.record;value=state;}
   // 批量行的工单候选与详情：只服务“工单输入控件”的回归，返回虚构工单。
   else if(name==='searchIssues')value={issues:String(payload.query).includes('候选')?[{id:'9',key:'DEMO-900',title:'候选需求单',project:'DEMO',typeId:'10001',subtasks:[]}]:[]};
+  else if(name==='listOwnSubtasks')value=[];
   else if(name==='getIssue')value={id:'9',key:payload.key,title:'候选需求单',project:'DEMO',typeId:'10001',subtasks:[]};
   else return {ok:false,error:'unexpected '+name};
   return {ok:true,value};
@@ -208,6 +209,8 @@ app.whenReady().then(async()=>{
  // 全部成功时点“返回填报”回到第 1 步
  await run("document.querySelector('#submissionView [data-return]').click()");
  await wait("document.querySelector('#step1')&&document.querySelector('#step1').classList.contains('active')");
+ assert.equal(await run("document.querySelector('[data-page=batch]').classList.contains('active')"),true);
+ assert.equal(await run("document.querySelector('#toast').textContent.includes('is not defined')"),false,'成功返回不应弹出脚本错误');
  assert.equal(await run("document.querySelector('#confirmPanel').hidden"),true,'成功后应回到首页');
  assert.equal(await run("document.querySelector('#choosePanel').hidden"),false);
 

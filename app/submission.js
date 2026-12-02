@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {validateRecord,validateWorkDetails,monthBounds,isMonthlyType,typeValues,isCompletedItem} from './worklogs.js';
+import {validateRecord,validateWorkDetails,monthBounds,isMonthlyType,typeValues,isCompletedItem,matchingSubtasks,isIssueAssignee,eligibleMonthly,matchingMonthIssues,selectMonth} from './worklogs.js';
 import {jiraError,sameWorklog} from './jira.js';
 import {refreshTodoDraft} from './todo-data.js';
 
@@ -43,7 +43,9 @@ export class SubmissionService {
     if(!batch) throw jiraError('NOT_FOUND','找不到当前账号的提交批次。');
     // A lost process may have already written remotely. It must reconcile instead of POSTing again.
     for(const item of batch.items) {
-      if(['submitting','retrying','creating'].includes(item.status)) {
+      if(['ready','bound'].includes(item.phase)&&['retrying','creating'].includes(item.status)){
+        item.status='failed';item.retryable=true;item.error='工单已确认，请继续提交工时。';
+      }else if(['submitting','retrying','creating'].includes(item.status)) {
         item.status='uncertain';item.code='UNCERTAIN';item.error='上次结果待核对，请先查询 JIRA。';
       }
     }
@@ -83,15 +85,16 @@ export class SubmissionService {
     if(item.status==='success') return structuredClone(batch);
     if(item.status==='duplicate'&&!allowDuplicate) throw jiraError('DUPLICATE','该事项可能已登记，请明确确认重复后再提交。');
     if(allowDuplicate) item.allowDuplicate=true;
-    if(item.status==='uncertain') {
+    if(batch.returnedToDrafts)throw jiraError('DELETED','这批事项已退回，请重新确认后提交。');
+    if(item.status==='uncertain'&&item.phase!=='creating') {
       const recovered=await this.reconcile(item);
       if(recovered) {
         this.accept(item,recovered);await this.persist(batch);await this.settle(item);return structuredClone(batch);
       }
       throw jiraError('UNCERTAIN','无法确定上次写入结果，请先在 JIRA 核对。');
     }
-    if(batch.returnedToDrafts)throw jiraError('DELETED','这批事项已退回，请重新确认后提交。');
     await this.checkTodoSources([item]);
+    if(item.status==='uncertain')await this.resumeCreatedIssue(batch,item);
     if(item.retryable===false && item.status!=='duplicate') throw jiraError(item.code||'INVALID','请返回填报修正后重新确认。');
     item.status='retrying';item.error='';batch.running=true;
     await this.persist(batch);
@@ -109,12 +112,13 @@ export class SubmissionService {
     const unfinished=candidates.filter(row=>!entries || !row.todoEntryId || (entries.get(row.todoEntryId)?.todoId===row.todoId&&entries.get(row.todoEntryId).state!=='submitted'));
     await this.store.update(batch.scope,state=>{
       for(const item of unfinished) {
-        const {status,error,code,retryable,worklogId,targetId,targetKey,beforeIds,phase,allowDuplicate,duplicates,creationLabel,targetTitle,...record}=item;
+        const {status,error,code,retryable,worklogId,targetId,targetKey,beforeIds,phase,allowDuplicate,duplicates,creationLabel,pendingCreation,targetTitle,...record}=item;
         // 自动解析出的父单只是旧批次的去向，退回时按当前工作月重新选，不当作手选需求单。
         if(record.issueSource==='monthly' || (!record.issueSource && phase && selectMonth([{title:record.issueTitle||''}],record.day.slice(0,7)) && isMonthlyType(record.type,false))){
           Object.assign(record,{issue:'',issueTitle:'',issueQuery:'',issueSource:''});
-          if(record.subtaskSource==='auto')Object.assign(record,{subtaskKey:'',subtaskTitle:'',subtaskSource:'',createSubtask:true});
         }
+        // 自动带出的编号只代表旧批次预览，退回后用当前经办人重新匹配。
+        if(record.subtaskSource==='auto')Object.assign(record,{subtaskKey:'',subtaskTitle:'',subtaskSource:'',createSubtask:true});
         if(entries&&record.todoEntryId)refreshTodoDraft(record,entries.get(record.todoEntryId));
         const index=state.drafts.findIndex(row=>row.id===record.id);
         if(index<0)state.drafts.push(record);else state.drafts[index]=record;
@@ -203,7 +207,7 @@ export class SubmissionService {
       catch(error) {
         item.status=error.uncertain||error.code==='UNCERTAIN'?'uncertain':'failed';
         item.error=error.message;item.code=error.code||'REMOTE';
-        item.retryable=!['PERMISSION','FIELDS','NOT_FOUND','INVALID_RECORD','TYPE_MISSING','MONTHLY_FIELDS','TARGET','METADATA'].includes(item.code);
+        item.retryable=!['PERMISSION','FIELDS','NOT_FOUND','INVALID_RECORD','TYPE_MISSING','MONTHLY_FIELDS','TARGET','METADATA','SUBTASK'].includes(item.code);
         await this.persist(batch);
         if(item.phase==='creating' || item.code==='AUTH') break;
       }
@@ -214,6 +218,14 @@ export class SubmissionService {
 
   async process(batch,item) {
     if(!item.targetKey) await this.resolveTarget(batch,item);
+    else {
+      // 上次冻结的编号必须重新确认归属，尤其是升级前留下的失败批次。
+      const target=await this.jira.getIssue(item.targetKey);
+      this.requireOwnedSubtask(target);
+      if(target.parent!==item.issue || (item.issueSource!=='subtask'&&target.title!==item.task)){
+        throw jiraError('TARGET','原子任务的父单或名称已变化，请返回修正。');
+      }
+    }
     const before=await this.jira.listWorklogs({issue:item.targetKey,day:item.day});
     const matching=before.filter(saved=>saved.author===batch.scope.user&&similarDescription(saved.title,item.title));
     if(matching.length&&!item.allowDuplicate) {
@@ -259,59 +271,126 @@ export class SubmissionService {
     // 手填子任务优先：先解析子任务，再由它反推父工单，不新建任何子任务。
     if(item.subtaskKey&&item.subtaskSource!=='auto') return this.resolveChosenSubtask(batch,item);
     let parent;
-    if(isMonthlyType(item.type,Boolean(item.issue))) {
+    if(item.issueSource==='monthly'||isMonthlyType(item.type,Boolean(item.issue))) {
       parent=await this.monthlyParent(batch,item);
       item.issueSource='monthly';
     }
     else {
-      parent=await this.jira.getIssue(item.issue);
-      // 本站点的需求类工单有「新功能(10100)」「故事(10001)」，任务(10002)也允许挂子任务。
-      if(!['10001','10100','10002'].includes(String(parent.typeId))||parent.project!==batch.scope.project) throw jiraError('TARGET','该类型的工单不支持创建子任务！');
+      parent=await this.jira.getWorklogParent(item.issue);
     }
     item.issue=parent.key;item.issueTitle=parent.title;
-    const matching=parent.subtasks.filter(task=>task.title===item.task);
-    if(matching.length>1)throw jiraError('TARGET','存在多个同名子任务，请返回填报并指定子任务编号。');
+    const matching=matchingSubtasks(await this.loadOwnSubtasks(parent.key),item.task);
+    if(matching.length>1)throw jiraError('TARGET','存在多个同名子任务由当前账号经办，请返回填报并指定子任务编号。');
     let [target]=matching;
     // 自动编号是用户确认时看到的提示，远端变更后不能静默换一张单或直接创建。
     if(item.subtaskSource==='auto'&&item.subtaskKey&&target?.key!==item.subtaskKey){
       throw jiraError('TARGET','自动匹配的子任务已变化，请返回填报核对。');
     }
     if(!target) {
-      item.status='creating';item.phase='creating';item.creationLabel='正在创建子任务「'+item.task+'」';await this.persist(batch);
       const meta=await this.jira.getCreateMeta('10003');
       const period=monthBounds(item.day);
       const fields={project:{key:batch.scope.project},issuetype:{id:'10003'},parent:{key:parent.key},summary:item.task,assignee:{name:this.jira.identity.name},customfield_14600:period.start,duedate:period.end,timetracking:{originalEstimate:'0m',remainingEstimate:'0m'}};
       // Jira 会拒绝设置创建规则未开放的报告人字段，即使填的是当前账号。
       if(meta.reporter?.operations?.includes('set')) fields.reporter={name:this.jira.identity.name};
       requireFields(meta,fields);
-      try { target=await this.jira.createIssue(fields); }
-      catch(error) {
-        if(!error.uncertain) throw error;
-        const refreshed=await this.jira.getIssue(parent.key);
-        const matches=refreshed.subtasks.filter(task=>task.title===item.task);
-        if(matches.length!==1) throw jiraError('UNCERTAIN','子任务创建结果待核对。',true);
-        [target]=matches;
-      }
+      target=await this.createForItem(batch,item,'subtask',fields);
     }
-    item.targetId=target.id;item.targetKey=target.key;item.targetTitle=target.title;item.phase='ready';await this.persist(batch);
+    this.useTarget(item,target);
+    await this.persist(batch);
   }
 
-  /** 手填子任务：以子任务为准，反推父工单并校验类型，绝不创建。 */
+  useTarget(item,target) {
+    Object.assign(item,{targetId:target.id,targetKey:target.key,targetTitle:target.title,phase:'ready'});
+  }
+
+  /** 旧批次仅保存了 creating 和父单编号，创建月单时父单仍为空。 */
+  creationKind(item) {
+    return item.pendingCreation?.kind || (item.issue?'subtask':'month');
+  }
+
+  /** 写入前保存阶段，收到创建编号立即落盘，重启后也能按原编号继续核对。 */
+  async createForItem(batch,item,kind,fields) {
+    item.pendingCreation={kind};
+    item.phase='creating';item.status='creating';
+    item.creationLabel=kind==='month'?'正在创建'+fields.summary:'正在创建子任务「'+fields.summary+'」';
+    await this.persist(batch);
+    let created;
+    try {
+      created=await this.jira.createIssue(fields,async key=>{
+        item.pendingCreation.key=key;
+        await this.persist(batch);
+      });
+    }catch(error){
+      if(!error.uncertain){
+        if(kind==='month')throw jiraError(error.code,'创建 '+Number(item.day.slice(5,7))+' 月综合工单失败：'+error.message);
+        throw error;
+      }
+      created=await this.findCreatedIssue(batch,item);
+    }
+    delete item.pendingCreation;
+    return created;
+  }
+
+  /** 确认创建成功后从下一步继续，已获得的月单或子任务不能再次创建。 */
+  async resumeCreatedIssue(batch,item) {
+    const created=await this.findCreatedIssue(batch,item);
+    if(this.creationKind(item)==='month'){
+      await this.bindMonth(batch,item.day,created,'自动创建');
+      item.issueSource='monthly';item.phase='bound';
+    }else{
+      this.useTarget(item,created);
+    }
+    delete item.pendingCreation;
+    item.retryable=true;
+  }
+
+  /** 已有回执只认该编号；缺回执时按本次创建条件查找唯一结果。核对本身只读。 */
+  async findCreatedIssue(batch,item) {
+    const month=item.day.slice(0,7),key=item.pendingCreation?.key;
+    const monthly=this.creationKind(item)==='month';
+    try {
+      if(key){
+        const issue=await this.jira.getIssue(key);
+        if(monthly&&selectMonth([issue],month,batch.scope,this.jira.identity))return issue;
+        if(!monthly&&issue.parent===item.issue&&issue.title===item.task&&issue.typeId==='10003'&&isIssueAssignee(issue,this.jira.identity))return issue;
+      }else{
+        const matches=monthly
+          ? matchingMonthIssues(await this.jira.searchMonthly(),month,batch.scope,this.jira.identity)
+          : matchingSubtasks(await this.loadOwnSubtasks(item.issue),item.task);
+        if(matches.length===1)return matches[0];
+      }
+    }catch(error){
+      throw jiraError('UNCERTAIN','暂时无法核对创建结果：'+error.message,true);
+    }
+    throw jiraError('UNCERTAIN',(monthly?'月度工单':'子任务')+'创建结果待核对。',true);
+  }
+
+  async loadOwnSubtasks(parent) {
+    try { return await this.jira.listOwnSubtasks(parent); }
+    catch(error) { throw jiraError(error.code||'REMOTE','读取本人经办的子任务失败：'+error.message); }
+  }
+
+  requireOwnedSubtask(target) {
+    if(target.typeId!=='10003') throw jiraError('SUBTASK','该编号不是子任务，请核对后再填。');
+    if(!isIssueAssignee(target,this.jira.identity)) {
+      throw jiraError('SUBTASK','该子任务的经办人不是当前账号，请更换编号，或清空编号后自动匹配。');
+    }
+  }
+
+  /** 手选可指定本人经办的不同名称子任务，并以其所属工单为准。 */
   async resolveChosenSubtask(batch,item) {
     const useMonth=isMonthlyType(item.type,Boolean(item.issue));
     const target=await this.jira.getIssue(item.subtaskKey);
-    if(target.typeId!=='10003') throw jiraError('SUBTASK','该编号不是子任务，请核对后再填。');
+    this.requireOwnedSubtask(target);
     if(!target.parent) throw jiraError('SUBTASK','该子任务缺少父工单，无法登记工时。');
-    const parent=await this.jira.getIssue(target.parent);
-    if(parent.project!==batch.scope.project) throw jiraError('SUBTASK','该子任务不在当前项目中。');
-    // 手填为准：只要子任务存在且属于当前项目就直接使用，不再限制父单类型与工时类型匹配。
+    const parent=await this.jira.getWorklogParent(target.parent);
     item.issue=parent.key;item.issueTitle=parent.title;item.issueSource='subtask';
     // 月度任务且父单确实是综合工时单时才绑定该月，避免把需求故事误绑定为月度工单。
     if(useMonth&&selectMonth([parent],item.day.slice(0,7),batch.scope,this.jira.identity)){
       const state=await this.store.load(batch.scope);
       if(!state.bindings[item.day.slice(0,7)])await this.bindMonth(batch,item.day,parent,'手选子任务');
     }
-    item.targetId=target.id;item.targetKey=target.key;item.targetTitle=target.title;item.phase='ready';
+    this.useTarget(item,target);
     await this.persist(batch);
   }
 
@@ -339,20 +418,17 @@ export class SubmissionService {
       if(!template?.tenant||!template.businessLine?.id) throw jiraError('MONTHLY_FIELDS','找不到本人上月的租户和业务线，请先在设置指定月度工单。');
       const allowed=meta.customfield_13801?.allowedValues;
       if(allowed&&!allowed.some(value=>String(value.id)===String(template.businessLine.id))) throw jiraError('MONTHLY_FIELDS','上月业务线已失效，请先配置月度工单。');
-      const fields={project:{key:batch.scope.project},issuetype:{id:'10002'},summary:Number(month.slice(0,4))+'年'+Number(month.slice(5))+'月产品综合工时管理',assignee:{name:this.jira.identity.name},reporter:{name:this.jira.identity.name},customfield_10301:String(template.tenant),customfield_13801:{id:String(template.businessLine.id)}};
+      const fields={project:{key:batch.scope.project},issuetype:{id:'10002'},summary:Number(month.slice(0,4))+'年'+Number(month.slice(5))+'月产品综合工时管理',assignee:{name:this.jira.identity.name},customfield_10301:String(template.tenant),customfield_13801:{id:String(template.businessLine.id)}};
+      // 月单与子任务使用各自的创建规则，报告人只在该类型明确可设置时发送。
+      if(meta.reporter?.operations?.includes('set'))fields.reporter={name:this.jira.identity.name};
       requireFields(meta,fields);
-      item.status='creating';item.phase='creating';item.creationLabel='正在创建'+fields.summary;await this.persist(batch);
-      try { issue=await this.jira.createIssue(fields); }
-      catch(error) {
-        if(!error.uncertain) throw error;
-        issue=selectMonth(await this.jira.searchMonthly(),month,batch.scope,this.jira.identity);
-        if(!issue) throw jiraError('UNCERTAIN','月度工单创建结果待核对。',true);
-      }
+      issue=await this.createForItem(batch,item,'month',fields);
       source='自动创建';
     }
     validateMonthly(issue,batch.scope,this.jira.identity);
     // Persist the created parent before any child/worklog action, so a later failure cannot create it twice.
     await this.bindMonth(batch,item.day,issue,source);
+    item.phase='bound';
     return issue;
   }
 
@@ -394,14 +470,6 @@ function recordForEditing(state,id,batches,user) {
 
 export function validateMonthly(issue,scope,user) {
  if(!eligibleMonthly(issue,scope,user)) throw jiraError('TARGET','该月度工单不属于当前账号或项目，请在设置中更换。');
-}
-function eligibleMonthly(issue,scope,user) {
- return issue.project===scope.project&&['10001','10002'].includes(issue.typeId)&&([user.key,user.name].includes(issue.assignee)||issue.assigneeName===user.name);
-}
-function selectMonth(issues,month,scope,user) {
- const [year,number]=month.split('-').map(Number);
- const expression=new RegExp('(?:^|[^0-9])'+year+'年0?'+number+'月');
- return issues.filter(issue=>expression.test(issue.title)&&/综合.*工时|工时.*综合|月(?:产品)?工时/.test(issue.title)&&(!scope||eligibleMonthly(issue,scope,user))).sort((a,b)=>String(b.created).localeCompare(String(a.created)))[0];
 }
 function similarDescription(a,b) {
  const tidy=value=>String(value).replace(/[\s\p{P}]/gu,'').toLowerCase();

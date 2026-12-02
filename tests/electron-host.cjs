@@ -32,6 +32,8 @@ app.whenReady().then(async()=>{
   async searchIssues(query){return issues.filter(row=>row.typeId==='10001'&&(row.key+' '+row.title).includes(query));},
   async searchMonthly(query=''){return issues.filter(row=>['10001','10002'].includes(row.typeId)&&(query?(row.key+' '+row.title).includes(query):row.title.includes('工时')));},
   async getIssue(key){const row=issues.find(row=>row.key===key);if(!row)throw Error('工单不存在');return structuredClone(row);},
+  async getWorklogParent(key){return this.getIssue(key);},
+  async listOwnSubtasks(parent){return (await this.getIssue(parent)).subtasks;},
   async getCreateMeta(){return {};},
   async createIssue(fields){
    const parent=issues.find(row=>row.key===fields.parent?.key||row.id===fields.parent?.id);
