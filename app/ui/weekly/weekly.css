@@ -1,0 +1,58 @@
+/* 周报撰写：编辑区与复制出去的表格使用同一套配色，保证「所见」与「所贴」一致。 */
+.weekly-range{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.week-chip{font-size:12px;height:35px;padding:0 12px;background:#f8faff;border:1px solid #d2dced;color:#5f6c80;border-radius:6px}
+.week-chip.selected{color:var(--blue);border-color:#a5bffc;background:#eef4ff;font-weight:550}
+.weekly-meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11px;color:#7f8b9d;padding:0 2px 10px;flex-shrink:0}
+.weekly-meta:empty{display:none}
+.weekly-stat strong{font-size:13px;color:#3b4860;font-variant-numeric:tabular-nums}
+.weekly-stat{white-space:nowrap}
+.weekly-tag{font-size:10px;color:#5179bd;background:#f0f5ff;border-radius:4px;padding:3px 7px;white-space:nowrap}
+.weekly-empty{color:#987139;background:#fff6e7;border-radius:6px;padding:7px 11px;font-size:11px;line-height:1.6}
+
+.weekly-panel{display:flex;flex-direction:column;min-height:0;flex:1}
+.weekly-scroll{flex:1;min-height:0;overflow:auto;padding:16px 18px 22px;background:#fbfcfe}
+.wk-block{margin-bottom:15px}
+.wk-block:last-child{margin-bottom:0}
+.wk-title{background:#cddbb7;border:1px solid #a9bf8c;border-bottom:0;padding:6px 10px;font-size:13px;font-weight:650;color:#20301a;letter-spacing:.1px}
+
+.wk-table{width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #a9bf8c;background:#fff}
+.wk-table th{background:#e3ecd5;border:1px solid #a9bf8c;padding:6px 10px;font-size:12px;font-weight:650;text-align:left;color:#23331c}
+.wk-table th.wk-ops-head{background:#e3ecd5;border:1px solid #a9bf8c;color:#7c8a6b;font-weight:500;font-size:11px}
+.wk-table td{border:1px solid #c3d3ad;padding:7px 10px;font-size:12.5px;line-height:1.7;vertical-align:top;white-space:pre-wrap;word-break:break-word;height:34px}
+.wk-table td[contenteditable]{cursor:text;transition:background .12s}
+.wk-table td[contenteditable]:hover{background:#fafdf5}
+.wk-table td[contenteditable]:focus{outline:2px solid #86a9e0;outline-offset:-2px;background:#fdfdf7}
+.wk-table td[contenteditable]:empty:not(:focus):before{content:'点击填写';color:#b7c2cf;font-size:11px}
+.wk-placeholder{color:#a8b2bf;font-size:11px}
+/* 行操作列只存在于编辑器里：复制出去的表格由 renderHtml 生成，只有三列。 */
+.wk-ops{text-align:center;white-space:nowrap;padding:4px 3px!important;border:1px solid #c3d3ad;background:#fcfdfa}
+.wk-ops button{border:0;background:none;padding:1px 3px;font-size:11px;line-height:1.4;color:#8b98a9;min-height:auto;border-radius:4px}
+.wk-ops button:hover:not(:disabled){color:var(--blue);background:#eef4ff}
+.wk-ops button:disabled{color:#d2d9e2;cursor:default}
+.wk-add{margin-top:6px;font-size:11px;border:1px dashed #bfd0a9;background:#f7faf2;color:#5c7150;padding:4px 10px;border-radius:5px;height:auto}
+.wk-add:hover{background:#eef4e4;border-color:#a9bf8c}
+.wk-notes{display:block;width:100%;min-height:126px;resize:vertical;border:1px solid #a9bf8c;border-top:0;padding:9px 10px;font-size:12.5px;line-height:1.75;background:#fff}
+/* 同一事项下的多张单据各占一行：事项与完成情况由 rowspan 合并成一格，行间用虚线分隔。 */
+.wk-table td[rowspan]{background:#fbfdf7;vertical-align:top}
+.wk-table td[rowspan]:empty:not(:focus):before{content:''}
+.wk-table tr.wk-next td{border-top-style:dashed}
+
+.weekly-footer{height:64px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 18px;gap:12px;flex-shrink:0;background:#fff}
+.weekly-hint{font-size:11px;color:#8a95a5;line-height:1.5}
+.weekly-hint.dirty{color:#a06a2c}
+.weekly-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.weekly-actions button{font-size:12px;height:36px;display:inline-flex;align-items:center;gap:6px;padding:0 14px}
+.weekly-actions button:disabled{opacity:.55;cursor:default}
+.weekly-actions .primary:disabled{background:#aebfda;border-color:#aebfda}
+/* AI 去向状态：能写清「发给谁」才允许润色，否则当场给出原因和去配置的入口。 */
+.weekly-ai-state{font-size:11px;line-height:1.45;max-width:280px;text-align:right;color:#8a95a5}
+.weekly-ai-state.ok{color:#3f7a4f}
+.weekly-ai-state.warn{color:#a06a2c}
+.weekly-link{border:0;background:none;padding:0 0 0 6px;font-size:11px;color:#1762ed;text-decoration:underline;cursor:pointer;height:auto!important}
+@media(max-width:1100px){
+  .weekly-scroll{padding:12px 12px 16px}
+  .wk-table td,.wk-table th{padding:6px 7px;font-size:12px}
+  .weekly-footer{height:auto;padding:10px 12px;flex-wrap:wrap;gap:8px}
+  .weekly-range{gap:4px}
+  .week-chip{padding:0 8px}
+}

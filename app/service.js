@@ -1,19 +1,59 @@
-import {PersonalTodoService,todoCommands} from './todos.js';
-import {BatchImportService,todoEntryRecordId} from './batch-import.js';
-import {refreshTodoDraft,todoWorkLogOrigin} from './todo-data.js';
 import { randomUUID } from 'node:crypto';
+import {buildReport,validDay,applyPolish,POLISH_PROMPT_LIMIT,POLISH_PROMPT_SECTIONS,POLISH_PROMPT_DEFAULTS} from './weekly.js';
+import {monthRange} from './timesheet.js';
+import {originOf} from './destination.js';
 
 // 桌面页面只调用这里列出的业务动作。凭据读取和远端请求留在主进程。
 export class WorkbenchService {
-  constructor(dependencies) { Object.assign(this, dependencies); this.submission = null; this.verifiedJira = null; }
+  constructor(dependencies) { Object.assign(this, dependencies); this.submission = null; this.verifiedJira = null; this.createdIssues = new Map(); }
+  /**
+   * 只在本进程判断「这批真实文字会被发到哪里」。
+   * 自定义档比对填写的地址；默认档读 CLI 的真实配置。可信名单来自主进程，页面无法自行授予。
+   */
+  async verifyDestination(candidate) {
+    const trusted = this.trustedModelOrigins || [];
+    if (candidate?.mode === 'custom') {
+      const origin = originOf(candidate.url);
+      return {
+        approved: Boolean(origin) && trusted.includes(origin),
+        origin,
+        source: '自定义模型服务',
+        reason: origin ? (trusted.includes(origin) ? '' : '该地址不在已核验的单位模型服务内（' + origin + '）') : '服务地址无法解析'
+      };
+    }
+    let resolved = {origin: null, source: '未检测到', note: ''};
+    try {
+      if (typeof this.resolveDestination === 'function') resolved = await this.resolveDestination(candidate);
+    } catch (error) { resolved = {origin: null, source: '检测失败', note: error.message}; }
+    const approved = Boolean(resolved.origin) && trusted.includes(resolved.origin);
+    return {
+      approved,
+      origin: resolved.origin,
+      source: resolved.source,
+      reason: approved ? '' : (resolved.note || (resolved.origin ? '当前去向 ' + resolved.origin + ' 不在已核验的单位模型服务内' : '无法确定模型服务去向'))
+    };
+  }
+  /** 真正发送前重新核验一次，避免用很久以前保存的结论替代当前事实。 */
+  async agentConfigForSending(config) {
+    const agentConfig = {...config.agent};
+    const verification = await this.verifyDestination(agentConfig);
+    agentConfig.approvedInternal = verification.approved;
+    return agentConfig;
+  }
+  /** 三段提示词：早期单条 weeklyPrompt 作为「本周工作总结」的兼容来源。 */
+  polishPrompts(config) {
+    const prompts = {...(config.weeklyPrompts || {})};
+    if (!prompts.summary && typeof config.weeklyPrompt === 'string' && config.weeklyPrompt.trim()) prompts.summary = config.weeklyPrompt.trim();
+    return prompts;
+  }
+
   async scope(config) {
     const jira = config.jira || {};
-    // 旧连接配置没有项目字段，沿用本机原项目，确保仍读取原来的草稿和历史分区。
-    return {site:jira.url || 'https://unconfigured.invalid',project:jira.projectKey || this.defaultProject || 'DEMO',user:jira.userKey || jira.username || 'unconfigured'};
+    return {site:jira.url || 'https://unconfigured.invalid',project:'EXEPD',user:jira.userKey || jira.username || 'unconfigured'};
   }
   async client(config) {
     if (!config.jira?.keyRef) throw new Error('请先配置 JIRA 连接');
-    return this.createJira({...config.jira,project:(await this.scope(config)).project,token:await this.secrets.get(config.jira.keyRef)});
+    return this.createJira({...config.jira,token:await this.secrets.get(config.jira.keyRef)});
   }
   publicConfig(config) {
     const copy = structuredClone(config);
@@ -30,103 +70,12 @@ export class WorkbenchService {
     return copy;
   }
   async submitter(config) {
-    if (!this.submission) this.submission = this.createSubmission(await this.client(config),{
-      onItemSettled:item=>this.settleTodo(item),
-      onItemRemoved:record=>this.releaseTodo(record),
-      loadTodoEntries:()=>this.todoEntries()
-    });
+    if (!this.submission) this.submission = this.createSubmission(await this.client(config));
     return this.submission;
   }
-  todoStore() {
-    this.personalTodos ||= new PersonalTodoService({store:this.store,today:this.today,id:this.todoId,now:this.todoNow});
-    return this.personalTodos;
-  }
-  /** 提交器只读取按笔索引的待办来源，不负责保存个人待办。 */
-  async todoEntries() {
-    const {state}=await this.todoStore().call('todoLoad');
-    return new Map(state.todos.flatMap(todo=>(todo.workLogs||[]).map(entry=>[entry.id,{...todoWorkLogOrigin(entry,todo.title),state:entry.state,todoId:todo.id}])));
-  }
-  /** 提交成功的工时回写到对应的一笔，页面据此显示“已登记”。 */
-  async settleTodo(item) {
-    if(!item?.todoId || !item.todoEntryId) return null;
-    return this.todoStore().markSubmitted(item.todoId,item.todoEntryId,{worklogId:item.worklogId,recordId:item.id,targetKey:item.targetKey,day:item.day});
-  }
-  async releaseTodo(record) {
-    if(!record?.todoId || !record.todoEntryId) return null;
-    return this.todoStore().markRecorded(record.todoId,record.todoEntryId);
-  }
-  /** 刷新待办来源时清理已删除待办/工时对应的未登记带入草稿。 */
-  async syncTodoDrafts() {
-    const {state}=await this.todoStore().call('todoLoad');
-    const todoIds=new Set(state.todos.map(todo=>todo.id));
-    const entryIds=new Set(state.todos.flatMap(todo=>(todo.workLogs||[]).map(entry=>entry.id)));
-    let config,scope;
-    try { config=await this.store.loadConfig(); scope=await this.scope(config); }
-    catch { return {removed:[]}; }
-    const removed=[];
-    await this.store.update(scope,current=>{
-      current.drafts=current.drafts.filter(draft=>{
-        const fromTodo=draft.sourceKind==='todo'||String(draft.importSourceId||'').startsWith('todo:')||Boolean(draft.todoId||draft.todoEntryId);
-        if(!fromTodo)return true;
-        const todoGone=Boolean(draft.todoId)&&!todoIds.has(draft.todoId);
-        const entryGone=Boolean(draft.todoEntryId)&&!entryIds.has(draft.todoEntryId);
-        if(!todoGone&&!entryGone)return true;
-        removed.push(draft.id);return false;
-      });
-    });
-    return {removed};
-  }
-  /** 修改/删除待办工时时同步已带入未提交的草稿；已登记的删除先走远端。 */
-  async changeWorkLog(command,data) {
-    const todos=this.todoStore();
-    const {state}=await todos.call('todoLoad');
-    const todo=state.todos.find(row=>row.id===data.todoId);
-    const entry=todo?.workLogs?.find(row=>row.id===data.entryId);
-    if(!todo||!entry) throw Object.assign(new Error('工时记录不存在，请重新打开后重试'),{code:'TODO_VALIDATION',field:'entryId'});
-    const recordId=entry.recordId||todoEntryRecordId(entry.id);
-    if(command==='todoDeleteWorkLog'&&entry.state==='submitted'){
-      if(!entry.recordId) throw new Error('找不到对应的填报记录，请先到填报记录中核对');
-      const submission=await this.submitter(await this.store.loadConfig());
-      await submission.deleteRecord(entry.recordId);
-      return {state:await todos.deleteWorkLog(data.todoId,data.entryId,{force:true})};
-    }
-    if(command==='todoUpdateWorkLog'){
-      const result=await todos.call(command,data);
-      const updatedTodo=result.state.todos.find(row=>row.id===data.todoId);
-      const updated=updatedTodo.workLogs.find(row=>row.id===data.entryId);
-      await this.syncDraft(recordId,todoWorkLogOrigin(updated,updatedTodo.title));
-      return result;
-    }
-    const config=await this.store.loadConfig(),scope=await this.scope(config);
-    const stateForScope=await this.store.load(scope);
-    if(stateForScope.batches.some(batch=>!batch.returnedToDrafts && batch.items.some(item=>item.todoEntryId===entry.id && ['waiting','creating','submitting','retrying','uncertain','success'].includes(item.status)))){
-      throw new Error('这笔工时正在提交或结果待核对，请先到填报记录中核对。');
-    }
-    const result=await todos.call(command,data);
-    await this.syncDraft(recordId,null);
-    return result;
-  }
-  async syncDraft(recordId,patch) {
-    const config=await this.store.loadConfig();
-    const scope=await this.scope(config);
-    await this.store.update(scope,state=>{
-      const draft=state.drafts.find(row=>row.id===recordId);
-      if(!draft)return;
-      if(patch===null){state.drafts=state.drafts.filter(row=>row.id!==recordId);return;}
-      refreshTodoDraft(draft,patch);
-    });
-  }
   async call(command, data = {}) {
-    const commands = new Set([...todoCommands,'initialize','saveDraft','deleteDraft','deleteRecord','updateRecord','saveCommonTypes','searchIssues','getIssue','listTypes','searchMonthly','testJira','saveJira','listDocuments','readDocument','parseImport','importTodos','chooseNotes','chooseExecutable','testAgent','saveAgent','suggest','bindMonth','startSubmission','getBatch','retry','returnToDrafts','openIssue','syncTodoDrafts']);
+    const commands = new Set(['initialize','saveDraft','deleteDraft','deleteRecord','updateRecord','saveCommonTypes','searchIssues','getIssue','listTypes','searchMonthly','testJira','saveJira','listNotes','readNote','parseNote','chooseNotes','chooseExecutable','testAgent','saveAgent','agentStatus','suggest','bindMonth','startSubmission','getBatch','retry','returnToDrafts','openIssue','buildWeekly','saveWeekly','saveWeeklyPrompts','polishWeekly','loadTimesheet','saveExternalWorklogs','worklogTypes','plannerLoad','plannerSave','plannerImport','plannerExport','assistantLoad','assistantSave','aiChat','aiReview','saveReviewPrompt','jiraCreateMeta','jiraCreateIssue']);
     if (!commands.has(command)) throw new Error('不支持的工作台操作');
-    // 待办工时的改删需要同时触及当前工作区草稿或远端工时，因此走服务层而不是纯待办服务。
-    if(command==='todoUpdateWorkLog'||command==='todoDeleteWorkLog') return this.changeWorkLog(command,data);
-    if(command==='syncTodoDrafts') return this.syncTodoDrafts();
-    // Personal data stays available before any JIRA configuration or account scope is consulted.
-    if(todoCommands.includes(command)) {
-      this.personalTodos ||= new PersonalTodoService({store:this.store,today:this.today,id:this.todoId,now:this.todoNow});
-      return this.personalTodos.call(command,data);
-    }
     const config = await this.store.loadConfig();
     // Earlier UI drafts saved a misspelled engine label. Normalize at the configuration boundary, retaining credential references.
     for (const setting of [config.agent, ...(config.modelServices || [])]) {
@@ -134,14 +83,112 @@ export class WorkbenchService {
     }
     const scope = await this.scope(config);
     if (command === 'initialize') {
+      // 个人事项/需求池不和 JIRA 一起下发：数据量大且与工时无关，由前端用 plannerLoad 单独取一次。
       return {config:this.publicConfig(config),runtimes:this.discoverRuntimes?await this.discoverRuntimes():{},state:await this.store.load(scope),today:this.today?.() || new Date().toLocaleDateString('sv-SE')};
+    }
+    if (command === 'plannerLoad') return this.planner ? await this.planner.load() : null;
+    if (command === 'plannerSave') {
+      if (!this.planner) throw new Error('个人事项存储不可用');
+      const saved = await this.planner.write(data.data);
+      return {updatedAt:saved.updatedAt};
+    }
+    if (command === 'plannerImport') {
+      if (!this.planner) throw new Error('个人事项存储不可用');
+      let raw = data.json;
+      if (typeof raw === 'string') {
+        try { raw = JSON.parse(raw); }
+        catch { throw Object.assign(new Error('这不是有效的 JSON 备份文件'), {code:'IMPORT_FORMAT'}); }
+      }
+      return this.planner.import(raw);
+    }
+    if (command === 'plannerExport') {
+      if (!this.planner) throw new Error('个人事项存储不可用');
+      if (typeof this.writeExport !== 'function') throw new Error('当前环境不支持导出到文件');
+      const current = await this.planner.load();
+      const name = '序事-事项与需求-' + (this.today?.() || new Date().toLocaleDateString('sv-SE')) + '.json';
+      return this.writeExport(name, JSON.stringify(current.data, null, 2));
+    }
+    if (command === 'assistantLoad') {
+      if (!this.assistant) throw new Error('AI 会话存储不可用');
+      return this.assistant.load();
+    }
+    if (command === 'assistantSave') {
+      if (!this.assistant) throw new Error('AI 会话存储不可用');
+      const saved = await this.assistant.write(data.data);
+      return {updatedAt: saved.updatedAt};
+    }
+    if (command === 'aiChat') {
+      if (!['clarify','minutes','ticket'].includes(data.kind)) throw new Error('未知的助手类型');
+      if (!config.agent) throw new Error('尚未配置 Agent，无法调用 AI 助手');
+      const messages = Array.isArray(data.messages) ? data.messages : [];
+      if (!messages.length) throw new Error('没有可发送的对话内容');
+      return this.agent.assistant(
+        {kind:data.kind,instruction:data.instruction,messages,context:data.context},
+        await this.agentConfigForSending(config)
+      );
+    }
+    if (command === 'aiReview') {
+      if (!config.agent) throw new Error('尚未配置 Agent，无法调用 AI 点评');
+      return this.agent.review({instruction:data.instruction,data:data.data,context:data.context},await this.agentConfigForSending(config));
+    }
+    if (command === 'saveReviewPrompt') {
+      config.reviewPrompt=String(data.prompt||'').slice(0,4000);
+      await this.store.saveConfig(config);
+      return {saved:true,prompt:config.reviewPrompt};
+    }
+    if (command === 'jiraCreateMeta') {
+      const client = await this.client(config);
+      return {project:client.projectKey,types:await client.createMetaTypes()};
+    }
+    if (command === 'jiraCreateIssue') {
+      const client = await this.client(config);
+      const draft = data.draft && typeof data.draft === 'object' ? data.draft : {};
+      const idempotencyKey = typeof data.idempotencyKey === 'string' ? data.idempotencyKey.slice(0,64) : '';
+      if (idempotencyKey && this.createdIssues.has(idempotencyKey)) return this.createdIssues.get(idempotencyKey);
+      const summary = String(draft.summary || '').trim();
+      if (!summary) throw new Error('请先填写工单标题');
+      if (summary.length > 250) throw new Error('工单标题不能超过 250 个字符');
+      const types = await client.createMetaTypes();
+      const type = types.find(item => item.id === String(draft.issueTypeId||'')) || types.find(item => item.name === String(draft.issueType||''));
+      if (!type) throw new Error('这个项目里没有选中的工单类型，请重新选一次');
+      const fields = {project:{key:client.projectKey},issuetype:{id:type.id},summary};
+      const description = String(draft.description || '').trim();
+      if (description) fields.description = description.slice(0, 20000);
+      const priority = type.fields.find(field => field.id === 'priority');
+      const priorityName = String(draft.priorityName || '').trim();
+      if (priorityName && priority && priority.allowed.includes(priorityName)) fields.priority = {name:priorityName};
+      const assignee = String(draft.assignee || '').trim();
+      if (assignee) fields.assignee = {name:assignee};
+      const parentKey = String(draft.parentKey || '').trim().toUpperCase();
+      if (parentKey) {
+        if (!/^[A-Z][A-Z0-9]+-\d+$/.test(parentKey)) throw new Error('父单号格式不对，应该像 EXEPD-123456');
+        if (!type.subtask) throw new Error('只有子任务类型才能挂父单，这个类型不支持');
+        fields.parent = {key:parentKey};
+      } else if (type.subtask) {
+        throw new Error('子任务必须填父单号');
+      }
+      const customFields = draft.customFields && typeof draft.customFields === 'object' ? draft.customFields : {};
+      const missing = [];
+      for (const field of type.fields) {
+        if (!field.required || field.hasDefault) continue;
+        if (['summary','description','project','issuetype','priority','assignee','parent','reporter'].includes(field.id)) continue;
+        const value = customFields[field.id];
+        if (typeof value === 'string' && value.trim()) fields[field.id] = value.trim().slice(0, 2000);
+        else if (Object.prototype.hasOwnProperty.call(fields, field.id) === false) missing.push(field.name || field.id);
+      }
+      if (missing.length) throw new Error('这些字段 Jira 侧是必填，请先在草稿里补上：' + missing.join('、'));
+      const created = await client.createIssue(fields);
+      const site = String(config.jira?.url || '').replace(/\/+$/, '');
+      const result = {key:created.key,summary:created.summary||summary,url:site ? site + '/browse/' + created.key : ''};
+      if (idempotencyKey) this.createdIssues.set(idempotencyKey, result);
+      return result;
     }
     if (command === 'testJira') {
       this.verifiedJira=null;
       const token = data.token || (data.url === config.jira?.url && data.username === config.jira?.username && config.jira.keyRef ? await this.secrets.get(config.jira.keyRef) : '');
       if (!token) throw new Error('请填写该站点账号的 API Token');
       const candidate = {url:data.url,username:data.username,token};
-      const connection = await this.createJira({...candidate,project:scope.project}).connect();
+      const connection = await this.createJira(candidate).connect();
       this.verifiedJira = {...candidate,connection};
       return connection;
     }
@@ -150,7 +197,7 @@ export class WorkbenchService {
       if (!candidate || candidate.url !== data.url || candidate.username !== data.username) throw new Error('请先测试当前连接');
       const keyRef = await this.secrets.put(candidate.token);
       const user = candidate.connection.user;
-      config.jira = {url:candidate.url,projectKey:candidate.connection.project?.key || scope.project,username:user.name,keyRef,userKey:user.key || user.name,timeZone:user.timeZone,typeNames:(candidate.connection.types || []).map(type=>type.name)};
+      config.jira = {url:candidate.url,username:user.name,keyRef,userKey:user.key || user.name,timeZone:user.timeZone,typeNames:(candidate.connection.types || []).map(type=>type.name)};
       await this.store.saveConfig(config);
       this.verifiedJira = null;
       this.submission = null;
@@ -162,6 +209,45 @@ export class WorkbenchService {
       return this.store.update(scope,state=>{
         const index=state.drafts.findIndex(row=>row.id===record.id);
         if(index<0) state.drafts.push(record); else state.drafts[index]=record;
+      });
+    }
+    if (command === 'worklogTypes') {
+      // 逐条读 Tempo 的「产品工时类型」属性，导入历史工时时用真实类型而不是靠标题猜。
+      const ids=(Array.isArray(data.ids)?data.ids:[]).map(value=>String(value)).filter(Boolean).slice(0,400);
+      if(!ids.length) return {};
+      const jira=await this.client(config);
+      const output={};
+      const queue=ids.slice();
+      const worker=async()=>{
+        while(queue.length){
+          const id=queue.shift();
+          try{
+            const tempo=await jira.call('/rest/tempo-timesheets/4/worklogs/'+encodeURIComponent(id));
+            const attribute=tempo?.attributes?.['_产品工时类型_'];
+            output[id]=typeof attribute==='string'?attribute:attribute?.value||'';
+          }catch(error){
+            output[id]='';
+          }
+        }
+      };
+      await Promise.all(Array.from({length:Math.min(6,ids.length)},worker));
+      return output;
+    }
+    if (command === 'saveExternalWorklogs') {
+      // 从 JIRA 拉回来的历史工时（非本工具填报）按月存一份，供月度分析直接使用。
+      const month=String(data.month||'');
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('请选择有效月份');
+      const records=(Array.isArray(data.records)?data.records:[]).map(record=>({
+        id:String(record.id||''),
+        day:String(record.day||''),
+        hours:Number(record.hours||0),
+        itemKey:String(record.itemKey||''),
+        type:String(record.type||''),
+        rawType:String(record.rawType||'')
+      }));
+      return this.store.update(scope,state=>{
+        state.externalWorklogs=state.externalWorklogs || {};
+        state.externalWorklogs[month]={fetchedAt:Date.now(),records};
       });
     }
     if (command === 'deleteDraft') return this.store.update(scope,state=>{state.drafts=state.drafts.filter(row=>row.id!==data.id);});
@@ -176,30 +262,24 @@ export class WorkbenchService {
     if (command === 'saveCommonTypes') { config.commonTypes=data.types;await this.store.saveConfig(config);return this.publicConfig(config); }
     if (command === 'chooseNotes') {
       const directory=await this.chooseDirectory();
-      if(directory){config.notesDirectory=directory;await this.store.saveConfig(config);this.batchImport?.clearPreview();}
+      if(directory){config.notesDirectory=directory;await this.store.saveConfig(config);}
       return directory;
     }
     if (command === 'chooseExecutable') return this.chooseExecutable();
-    if (['listDocuments','readDocument','parseImport','importTodos'].includes(command)) {
-      this.batchImport ||= new BatchImportService({store:this.store,agent:this.agent,documentsFactory:this.documentsFactory});
-      if(command==='parseImport')return this.batchImport.parse(data,config,scope);
-      if(command==='importTodos'){
-        const {state}=await this.todoStore().call('todoLoad');
-        // 类型一律留空由用户手选，不再调用模型补类型。
-        return this.batchImport.importTodos(data,state.todos,scope);
-      }
-      if(!config.notesDirectory)throw new Error('请先选择文档所在文件夹');
-      if(command==='listDocuments')return {files:await this.documentsFactory(config.notesDirectory).list()};
-      return this.batchImport.read(data.file,config,scope);
+    if (['listNotes','readNote','parseNote'].includes(command)) {
+      if(!config.notesDirectory) throw new Error('请先选择周文件所在文件夹');
+      const notes=this.notesFactory(config.notesDirectory);
+      if(command==='listNotes') return notes.list();
+      if(command==='readNote') return notes.read(data.file);
+      return notes.parse(data.file,{weekStart:data.weekStart});
     }
     if (command==='testAgent') {
       this.verifiedAgent=null;
       const candidate={...data.config,approvedInternal:false};
       // 可信目的地来自主进程中已核实的单位网关，页面字段无法自行授予权限。
-      if(candidate.mode==='custom'){
-        const origin=new URL(candidate.url).origin;
-        candidate.approvedInternal=(this.trustedModelOrigins||[]).includes(origin);
-      }
+      const verification=await this.verifyDestination(candidate);
+      candidate.approvedInternal=verification.approved;
+      candidate.verifiedDestinations=verification.origin?[verification.origin]:[];
       if(data.key) candidate.keyRef=await this.secrets.put(data.key);
       else {
         const saved=(config.modelServices||[]).find(service=>service.url===candidate.url && service.model===candidate.model);
@@ -207,7 +287,23 @@ export class WorkbenchService {
       }
       const result=await this.agent.test(candidate);
       this.verifiedAgent={candidate,fingerprint:JSON.stringify(data.config)};
-      return result;
+      return {...result,destination:{approved:verification.approved,origin:verification.origin,source:verification.source,reason:verification.reason}};
+    }
+    if(command==='agentStatus'){
+      const agent=config.agent;
+      const ready=agent&&(agent.mode==='custom'?Boolean(agent.url&&agent.model):Boolean(agent.engine&&agent.executable));
+      if(!ready) return {configured:false,approved:false,origin:null,reason:'尚未启用 Agent',mode:'',engine:'',model:''};
+      const verification=await this.verifyDestination(agent);
+      return {
+        configured:true,
+        approved:verification.approved,
+        origin:verification.origin,
+        source:verification.source,
+        reason:verification.reason,
+        mode:agent.mode,
+        engine:agent.mode==='custom'?'直连模型服务':agent.engine,
+        model:agent.mode==='custom'?agent.model:'CLI 默认模型'
+      };
     }
     if(command==='saveAgent'){
       if(!this.verifiedAgent || this.verifiedAgent.fingerprint!==JSON.stringify(data.config)) throw new Error('请先检测当前引擎与模型');
@@ -221,7 +317,64 @@ export class WorkbenchService {
     }
     if(command==='suggest'){
       if(!config.agent) throw new Error('尚未配置 Agent，可以继续手动填写');
-      return this.agent.suggest(data.records,config.agent);
+      return this.agent.suggest(data.records,await this.agentConfigForSending(config));
+    }
+    if(command==='buildWeekly'){
+      // 只读本地已登记工时，不触发任何远端请求；有草稿时优先返回草稿，除非页面明确要求重新生成。
+      if(!validDay(data.from) || !validDay(data.to) || data.from > data.to) throw new Error('请选择有效的周报周期');
+      const key = data.from + '~' + data.to;
+      const state = await this.store.load(scope);
+      const saved = state.settings?.weeklyDrafts?.[key];
+      const useDraft = Boolean(saved) && data.regenerate !== true;
+      return {key,from:data.from,to:data.to,draft:useDraft,report:useDraft?saved:buildReport({records:state.history || [],from:data.from,to:data.to})};
+    }
+    if(command==='saveWeekly'){
+      if(!validDay(data.from) || !validDay(data.to) || data.from > data.to) throw new Error('请选择有效的周报周期');
+      if(!data.report || typeof data.report !== 'object' || Array.isArray(data.report)) throw new Error('请先生成周报');
+      const report = {...data.report,from:data.from,to:data.to};
+      await this.store.update(scope,state=>{
+        state.settings ||= {};
+        state.settings.weeklyDrafts ||= {};
+        state.settings.weeklyDrafts[data.from + '~' + data.to] = report;
+      });
+      return {saved:true,from:data.from,to:data.to};
+    }
+    if(command==='polishWeekly'){
+      if(!data.report || typeof data.report !== 'object' || Array.isArray(data.report)) throw new Error('请先生成周报');
+      if(!config.agent) throw new Error('尚未配置 Agent，可以继续手工编辑周报');
+      return applyPolish(data.report,await this.agent.polishWeekly(data.report,await this.agentConfigForSending(config),this.polishPrompts(config)));
+    }
+    if(command==='saveWeeklyPrompts'){
+      // 三段各自保存「怎么写」；与默认一致的不落盘，全部一致就清空。
+      const input=data.prompts&&typeof data.prompts==='object'?data.prompts:{};
+      const stored={};
+      for(const {key,label} of POLISH_PROMPT_SECTIONS){
+        const value=typeof input[key]==='string'?input[key].trim():'';
+        if(value.length>POLISH_PROMPT_LIMIT) throw new Error('「'+label+'」的提示词请控制在 '+POLISH_PROMPT_LIMIT+' 字以内');
+        if(value && value!==POLISH_PROMPT_DEFAULTS[key]) stored[key]=value;
+      }
+      const usingDefault=Object.keys(stored).length===0;
+      if(usingDefault) delete config.weeklyPrompts; else config.weeklyPrompts=stored;
+      delete config.weeklyPrompt; // 早期单条提示词已被三段配置取代
+      await this.store.saveConfig(config);
+      return {saved:true,usingDefault,prompts:stored};
+    }
+    if(command==='loadTimesheet'){
+      // 工时表优先取服务器真实工时；连不上时退回本机记录并如实标注来源。
+      const month=String(data.month||'');
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('请选择有效月份');
+      const range=monthRange(month);
+      try {
+        const jira=await this.client(config);
+        const {records,meta}=await jira.monthWorklogs({from:range.from,to:range.to});
+        return {source:'jira',month,from:range.from,to:range.to,records,meta,total:records.length};
+      } catch(error) {
+        const state=await this.store.load(scope);
+        const local=[...(state.drafts||[]),...(state.history||[])]
+          .filter(row=>row.status!=='failed'&&String(row.day||'').startsWith(month))
+          .map(row=>({key:String(row.issue||row.targetKey||row.task||'未关联工单'),day:row.day,hours:Number(row.hours||0),comment:row.title||'',id:String(row.worklogId||row.id||'')}));
+        return {source:'local',month,from:range.from,to:range.to,records:local,meta:{},total:local.length,reason:error.message};
+      }
     }
     if(command==='bindMonth'){
       if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(data.month)) throw new Error('请选择有效月份');
@@ -230,7 +383,7 @@ export class WorkbenchService {
       const kind=fields.issuetype?.id || fields.typeId;
       const project=typeof fields.project==='string'?fields.project:fields.project?.key;
       const owner=fields.assigneeName || fields.assignee?.name;
-      if(!['10001','10002'].includes(String(kind)) || project!==scope.project || owner!==connection.user.name) throw new Error('请选择当前账号在配置项目中经办的综合工时工单');
+      if(!['10001','10002'].includes(String(kind)) || project!=='EXEPD' || owner!==connection.user.name) throw new Error('请选择当前账号在 EXEPD 中经办的综合工时工单');
       return this.store.update(scope,state=>{state.bindings[data.month]={month:data.month,id:issue.id,key:issue.key,title:fields.summary || issue.title,source:'手动指定'};});
     }
     if(command==='startSubmission') return (await this.submitter(config)).start(data.records);
@@ -240,10 +393,18 @@ export class WorkbenchService {
     const jira=await this.client(config);
     if(command==='searchIssues') return jira.searchIssues(data.query || '');
     if(command==='searchMonthly'){await jira.connect();return jira.searchMonthly(data.query || '');}
-    if(command==='getIssue') return jira.getIssue(data.key);
+    if(command==='getIssue') {
+      // 选工单只要「自己 + 子任务」：字段限定，两个请求并发，整体约 0.6 秒。
+      const [issue,subtasks]=await Promise.all([
+        jira.getIssue(data.key,{fields:'summary,issuetype,parent,project,assignee,created'}),
+        jira.listSubtasks(data.key)
+      ]);
+      issue.subtasks=subtasks;
+      return issue;
+    }
     if(command==='listTypes') return jira.listTypes();
     if(command==='openIssue') {
-      if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(data.key) || !data.key.startsWith(scope.project+'-')) throw new Error('工单号无效');
+      if(!/^EXEPD-\d+$/.test(data.key)) throw new Error('工单号无效');
       return this.openExternal(new URL('/browse/'+data.key,config.jira.url).href);
     }
   }

@@ -1,6 +1,6 @@
 /** Jira Server and Tempo share one authenticated origin; raw responses never reach renderer code. */
 export class JiraClient {
-  constructor({url,username,token,project='DEMO',request=fetch,timeout=15000}) {
+  constructor({url,username,token,project='EXEPD',request=fetch,timeout=15000}) {
     const base=new URL(url);
     if(base.protocol!=='https:' || base.username || base.password || base.search || base.hash) throw jiraError('INVALID_SITE','请使用有效的 HTTPS JIRA 地址。');
     this.url=base.href.replace(/\/$/,'');
@@ -25,8 +25,15 @@ export class JiraClient {
     }
     if(result.status>=300&&result.status<400) throw jiraError('REDIRECT','JIRA 地址发生跳转，请核对站点。');
     if(!result.ok) {
-      const reason={400:['FIELDS','JIRA 字段不合法，请返回填报修正。'],401:['AUTH','JIRA 登录已过期，请更新 Token。'],403:['PERMISSION','当前账号没有执行此操作的权限。'],404:['NOT_FOUND','工单不存在或当前账号不可访问。']}[result.status];
-      throw jiraError(reason?.[0]||'REMOTE',reason?.[1]||'JIRA 未接受请求，请核对字段或稍后重试。',writesRemote&&result.status>=500);
+      // 把 JIRA 自己的 errorMessages 带出来，避免只看到「字段不合法」这种笼统提示。
+      let detail='';
+      try {
+        const body=await result.clone().json();
+        detail=[...(body.errorMessages||[]),...Object.values(body.errors||{})].filter(Boolean).join('；').slice(0,160);
+      } catch {}
+      const base={400:['FIELDS','JIRA 字段不合法，请返回填报修正。'],401:['AUTH','JIRA 登录已过期，请更新 Token。'],403:['PERMISSION','当前账号没有执行此操作的权限。'],404:['NOT_FOUND','工单不存在或当前账号不可访问。']}[result.status];
+      const message=(base?.[1]||'JIRA 未接受请求，请核对字段或稍后重试。')+(detail?'（'+detail+'）':'');
+      throw jiraError(base?.[0]||'REMOTE',message,writesRemote&&result.status>=500);
     }
     if(result.status===204) return null;
     if(!String(result.headers.get('content-type')||'').includes('json')) throw jiraError('INVALID_RESPONSE','JIRA 返回了登录页或无法识别的内容。');
@@ -54,8 +61,8 @@ export class JiraClient {
     return values.filter(item=>!item.removed&&!item.disabled&&!/作废/.test(item.name)).map(item=>({id:attribute.id,key:attribute.key,name:item.name,value:item.value}));
   }
 
-  async search(jql,fields) {
-    const query=new URLSearchParams({jql,fields:fields||'summary,issuetype,parent,subtasks,project,assignee,reporter,created',maxResults:'100'});
+  async search(jql,fields,{max=100}={}) {
+    const query=new URLSearchParams({jql,fields:fields||'summary,issuetype,parent,subtasks,project,assignee,reporter,created',maxResults:String(max)});
     const result=[];
     let start=0;
     do {
@@ -63,33 +70,110 @@ export class JiraClient {
       const page=await this.call('/rest/api/2/search?'+query);
       result.push(...page.issues);
       start+=page.issues.length;
-      if(!page.issues.length || start>=page.total) break;
+      if(!page.issues.length || start>=page.total || result.length>=max) break;
     } while(true);
     return result;
   }
 
   async searchIssues(query) {
-    const escaped=jqlText(String(query).trim());
-    const term=/^[A-Z][A-Z0-9_]*-\d+$/i.test(query.trim())?'key = '+escaped:'summary ~ '+escaped;
-    const issues=await this.search('project = '+jqlText(this.projectKey)+' AND issuetype = 10001 AND ('+term+') ORDER BY updated DESC');
-    return issues.map(normalizeIssue);
+    const value=String(query||'').trim();
+    if(!value) return [];
+    const fields='summary,issuetype,parent,project,assignee,created';
+    const project='project = '+jqlText(this.projectKey);
+    const issues=[];
+    if(/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(value)) {
+      // 工单号：项目内先查，查不到再放开到其他有权限的项目；不再限制工单类型。
+      issues.push(...await this.search(project+' AND key = '+jqlText(value.toUpperCase()),fields));
+      if(!issues.length) issues.push(...await this.search('key = '+jqlText(value.toUpperCase()),fields));
+    } else {
+      // 关键字：同项目内标题命中的都算，包含子任务（随后并入它所属的需求）。
+      issues.push(...await this.search(project+' AND summary ~ '+jqlText(value)+' ORDER BY updated DESC',fields,{max:30}));
+    }
+    return this.toCandidates(issues);
+  }
+
+  /** 候选整理：子任务本身不作为「关联需求工单」，改为带出它的父需求。 */
+  async toCandidates(issues) {
+    const seen=new Set();
+    const candidates=[];
+    const parents=new Map();
+    const remember=parentKey=>{
+      const list=parents.get(parentKey)||[];
+      parents.set(parentKey,list);
+      return list;
+    };
+    for(const issue of issues) {
+      const fields=issue.fields||{};
+      if(fields.issuetype?.subtask&&fields.parent?.key) {remember(fields.parent.key).push(issue.key);continue;}
+      if(seen.has(issue.key)) continue;
+      seen.add(issue.key);
+      candidates.push(normalizeIssue(issue));
+    }
+    const missing=[...parents.keys()].filter(key=>!seen.has(key));
+    if(missing.length) {
+      const rows=await this.search('key in ('+missing.map(jqlText).join(',')+')','summary,issuetype,parent,project,assignee,created');
+      for(const row of rows) {
+        if(seen.has(row.key)) continue;
+        if(row.fields?.issuetype?.subtask&&row.fields?.parent?.key) {remember(row.fields.parent.key).push(row.key);continue;}
+        seen.add(row.key);
+        candidates.push(normalizeIssue(row));
+      }
+    }
+    for(const candidate of candidates) {
+      const sub=parents.get(candidate.key);
+      if(!sub||!sub.length) continue;
+      candidate.matched=sub[0];
+      candidate.hint='子任务 '+sub.join('、')+' 属于这张单';
+    }
+    return candidates;
   }
 
   async searchMonthly(query='') {
     const value=query.trim();
     const condition=/^[A-Z][A-Z0-9_]*-\d+$/i.test(value)?'key = '+jqlText(value):'summary ~ '+jqlText(value);
     const term=value?' AND ('+condition+')':' AND summary ~ "工时"';
-    // 已有月单可能是故事类型，新建月单则使用任务类型，查询时需要同时包含两者。
-    const issues=await this.search('project = '+jqlText(this.projectKey)+' AND issuetype in (10001,10002,10100) AND assignee = '+jqlText(this.identity.name)+term+' ORDER BY created DESC','summary,issuetype,project,assignee,created,customfield_10301,customfield_13801,subtasks');
+    // Existing company monthly issues can be stories (for example EXEPD-229648), while newly created ones are tasks.
+    const issues=await this.search('project = '+jqlText(this.projectKey)+' AND issuetype in (10001,10002) AND assignee = '+jqlText(this.identity.name)+term+' ORDER BY created DESC','summary,issuetype,project,assignee,created,customfield_10301,customfield_13801,subtasks');
     return issues.map(normalizeIssue);
   }
 
-  async getIssue(key) { return normalizeIssue(await this.call('/rest/api/2/issue/'+encodeURIComponent(key))); }
+  /** 只取需要的字段：整单返回（含 30 个子任务的全部字段）在慢站点上要 1.5 秒以上。 */
+  async getIssue(key,{fields}={}) {
+    const query=fields&&fields.length?'?'+new URLSearchParams({fields}).toString():'';
+    return normalizeIssue(await this.call('/rest/api/2/issue/'+encodeURIComponent(key)+query));
+  }
+
+  /** 需求下的子任务：只要 key/标题/类型，比整单返回轻得多。 */
+  async listSubtasks(key) {
+    const issues=await this.search('parent = '+jqlText(key)+' ORDER BY key ASC','summary,issuetype,parent');
+    return issues.map(item=>({id:String(item.id),key:item.key,title:item.fields?.summary||'',typeId:item.fields?.issuetype?.id}));
+  }
 
   async getCreateMeta(typeId) {
     const query=new URLSearchParams({projectKeys:this.projectKey,issuetypeIds:String(typeId),expand:'projects.issuetypes.fields'});
     const result=await this.call('/rest/api/2/issue/createmeta?'+query);
     return result.projects[0]?.issuetypes[0]?.fields||{};
+  }
+
+  /** 建单页要用：这个项目能建哪些类型，每种类型必填什么、有哪些可选值。 */
+  async createMetaTypes() {
+    const query=new URLSearchParams({projectKeys:this.projectKey,expand:'projects.issuetypes.fields'});
+    const result=await this.call('/rest/api/2/issue/createmeta?'+query);
+    const types=result.projects&&result.projects[0]&&result.projects[0].issuetypes||[];
+    return types.map(type=>({
+      id:String(type.id),
+      name:String(type.name||''),
+      subtask:Boolean(type.subtask),
+      fields:Object.values(type.fields||{}).map(field=>({
+        id:String(field.fieldId||field.key||''),
+        name:String(field.name||''),
+        required:Boolean(field.required),
+        hasDefault:Boolean(field.hasDefaultValue),
+        allowed:Array.isArray(field.allowedValues)
+          ? field.allowedValues.map(value=>String(value.value??value.name??value.id??'')).filter(Boolean).slice(0,40)
+          : []
+      })).filter(field=>field.id)
+    }));
   }
 
   async createIssue(fields) {
@@ -122,6 +206,48 @@ export class JiraClient {
     return records.find(record=>record.id===String(id))||null;
   }
 
+  /**
+   * 月度工时表的数据来源：先按 JQL 找出本月有本人工时的工单，再逐单取工时。
+   * 与 listWorklogs 的区别是不再逐条取 Tempo 属性（那会变成每条工时一次请求）。
+   */
+  async monthWorklogs({from,to}={}) {
+    if(!this.identity) await this.connect();
+    const jql='worklogAuthor = currentUser() AND worklogDate >= "'+from+'" AND worklogDate <= "'+to+'" ORDER BY key ASC';
+    const issues=await this.search(jql,'summary,issuetype,parent');
+    const meta={};
+    for(const issue of issues) {
+      const fields=issue.fields||{};
+      meta[issue.key]={
+        summary:fields.summary||issue.key,
+        parent:fields.parent?.key||'',
+        type:fields.issuetype?.name||''
+      };
+    }
+    // 按工单并发取工时：一个月通常十几到几十个工单，串行会等很久。
+    const records=[];
+    const queue=issues.slice();
+    const worker=async()=>{
+      while(queue.length){
+        const issue=queue.shift();
+        let start=0;
+        do {
+          const page=await this.call('/rest/api/2/issue/'+encodeURIComponent(issue.key)+'/worklog?startAt='+start+'&maxResults=100');
+          for(const entry of page.worklogs||[]) {
+            const author=entry.author?.key||entry.author?.name;
+            if(author!==this.identity.name&&author!==this.identity.key) continue;
+            const day=worklogDay(entry.started,this.identity.timeZone);
+            if(!day||day<from||day>to) continue;
+            records.push({key:issue.key,id:String(entry.id),day,seconds:entry.timeSpentSeconds,hours:Math.round((entry.timeSpentSeconds||0)/36)/100,comment:entry.comment||''});
+          }
+          start+=(page.worklogs||[]).length;
+          if(!(page.worklogs||[]).length||start>=page.total) break;
+        } while(true);
+      }
+    };
+    await Promise.all(Array.from({length:Math.min(5,issues.length)},worker));
+    return {from,to,records,meta};
+  }
+
   /** Delete through Tempo so its period and permission rules also apply to workbench records. */
   async deleteWorklog(id) {
     return this.call('/rest/tempo-timesheets/4/worklogs/'+encodeURIComponent(id),{method:'DELETE'});
@@ -151,7 +277,7 @@ export class JiraClient {
 function jqlText(value) { return '"'+String(value).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"'; }
 function normalizeIssue(value) {
   const f=value.fields||{};
-  return {id:String(value.id),key:value.key,title:f.summary||'',typeId:f.issuetype?.id,project:f.project?.key,assignee:f.assignee?.key||f.assignee?.name,assigneeName:f.assignee?.name,parent:f.parent?.key,subtasks:(f.subtasks||[]).map(item=>({id:String(item.id),key:item.key,title:item.fields?.summary||'',typeId:item.fields?.issuetype?.id,status:item.fields?.status?.name||'',statusCategory:item.fields?.status?.statusCategory?.key||''})),created:f.created,tenant:f.customfield_10301,businessLine:f.customfield_13801};
+  return {id:String(value.id),key:value.key,title:f.summary||'',typeId:f.issuetype?.id,typeName:f.issuetype?.name,subtask:Boolean(f.issuetype?.subtask),project:f.project?.key,assignee:f.assignee?.key||f.assignee?.name,assigneeName:f.assignee?.name,parent:f.parent?.key,subtasks:(f.subtasks||[]).map(item=>({id:String(item.id),key:item.key,title:item.fields?.summary||'',typeId:item.fields?.issuetype?.id})),created:f.created,tenant:f.customfield_10301,businessLine:f.customfield_13801};
 }
 export function jiraError(code,message,uncertain=false) { return Object.assign(new Error(message),{code,uncertain}); }
 export function worklogDay(started,timeZone) {

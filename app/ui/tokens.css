@@ -1,0 +1,194 @@
+/**
+ * 设计令牌（Design Tokens）—— 全应用唯一的尺寸/颜色来源
+ * ---------------------------------------------------------------------------
+ * 规则：
+ *   1. 字号只用 --fs-* 十档（10/11/12/13/14/15/16/18/22/28）。
+ *   2. 间距只用 --sp-* （2/4/6/8/10/12/16/20/24/32/40），4px 栅格。
+ *   3. 圆角只用 --r-* 四档 + 胶囊。
+ *   4. 颜色只用 --c-* ：中性色按明度连续 11 级，语义色只有蓝/红/橙/绿四族。
+ *   5. 新写样式禁止出现裸的 #十六进制、裸 px 字号、随手间距。
+ */
+
+:root {
+  /* ── 字体 ───────────────────────────────────────────────────────────── */
+  --font-ui: "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-num: "Cascadia Mono", "SF Mono", Consolas, "Microsoft YaHei", monospace;
+
+  /* ── 字号：十档，多一档都不要 ───────────────────────────────────────── */
+  --fs-10: 10px; /* 徽标、极小计数 */
+  --fs-11: 11px; /* 辅助说明、表头、时间戳 */
+  --fs-12: 12px; /* 表格正文、密集列表、次要按钮 */
+  --fs-13: 13px; /* 正文默认 */
+  --fs-14: 14px; /* 稍强正文、输入框 */
+  --fs-15: 15px; /* 卡片标题、列表主标题 */
+  --fs-16: 16px; /* 区块标题 */
+  --fs-18: 18px; /* 页面主标题 */
+  --fs-20: 20px; /* 详情抽屉主标题（比卡片标题大、比页面主标题紧） */
+  --fs-22: 22px; /* 数字强调、空状态标题 */
+  --fs-28: 28px; /* 大数字 */
+
+  /* ── 行高与字重 ─────────────────────────────────────────────────────── */
+  --lh-tight: 1.3;
+  --lh-base: 1.55;
+  --lh-loose: 1.75;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-bold: 600;
+
+  /* ── 间距：4px 栅格 ─────────────────────────────────────────────────── */
+  --sp-2: 2px;
+  --sp-4: 4px;
+  --sp-6: 6px;
+  --sp-8: 8px;
+  --sp-10: 10px;
+  --sp-12: 12px;
+  --sp-16: 16px;
+  --sp-20: 20px;
+  --sp-24: 24px;
+  --sp-28: 28px;
+  --sp-32: 32px;
+  --sp-40: 40px;
+  --sp-48: 48px;
+  --sp-56: 56px;
+  --sp-64: 64px;
+
+  /* ── 圆角 ───────────────────────────────────────────────────────────── */
+  --r-xs: 3px; /* 徽标、标签 */
+  --r-sm: 5px; /* 输入框、小按钮 */
+  --r-md: 8px; /* 卡片、面板、主按钮 */
+  --r-lg: 12px; /* 弹层、大卡片 */
+  --r-pill: 999px; /* 胶囊 */
+
+  /* ── 中性色：surface → line → text 一条连续明度轴 ────────────────────── */
+  --c-surface: #ffffff;
+  --c-surface-2: #f9fbfd;
+  --c-surface-3: #f3f6fa;
+  --c-line-soft: #e8edf4;
+  --c-line: #e0e6ef;
+  --c-line-2: #cfd9e9;
+  --c-line-3: #b6c3d4;
+  --c-text-4: #8d99a9;
+  --c-text-3: #6b7889;
+  --c-text-2: #4a5566;
+  --c-text: #28323f;
+
+  /* 纯黑：只给"第一眼视点"用（详情抽屉标题）。
+     --c-text #28323f 是带蓝的板岩灰，18px 加粗放在白面上仍然发灰；
+     这里也不用"近黑"，任何带蓝的深色在 20px 加粗下都会读出灰调。 */
+  --c-text-strong: #000000;
+
+  /* 页面底色：比卡片深一级，卡片才浮得起来 */
+  --c-bg: #f3f6fa;
+
+  /* ── 语义色：四族，每族 soft/line/base/strong ───────────────────────── */
+  --c-accent-softer: #f4f8ff;
+  --c-accent-soft: #eaf1ff;
+  --c-accent-line: #cbdcff;
+  --c-accent: #1762ed;
+  --c-accent-strong: #1257d6;
+
+  --c-danger-soft: #fdecea;
+  --c-danger-line: #f0bcb4;
+  --c-danger: #c0392b;
+  --c-danger-strong: #a32f22;
+
+  --c-warn-soft: #fff5e3;
+  --c-warn-line: #eadfc0;
+  --c-warn: #9c702a;
+  --c-warn-strong: #854900;
+
+  --c-ok-soft: #e8f6ef;
+  --c-ok-line: #bfe3ce;
+  --c-ok: #1f7a4d;
+  --c-ok-strong: #166242;
+
+  /* ── 阴影与焦点环 ───────────────────────────────────────────────────── */
+  --sh-1: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --sh-2: 0 4px 12px rgba(15, 23, 42, 0.1);
+  --sh-3: 0 12px 32px rgba(15, 23, 42, 0.16);
+  --ring: 0 0 0 3px rgba(23, 98, 237, 0.18);
+
+  /* ── 兼容层：早期 planner 的 --plan-* 变量全部指向令牌 ────────────────── */
+  --plan-accent: var(--c-accent);
+  --plan-accent-line: var(--c-accent-line);
+  --plan-accent-soft: var(--c-accent-soft);
+  --plan-accent-strong: var(--c-accent-strong);
+  --plan-danger: var(--c-danger);
+  --plan-field: var(--c-line-2);
+  --plan-field-bg: var(--c-surface-2);
+  --plan-hover: var(--c-surface-3);
+  --plan-line: var(--c-line);
+  --plan-line-strong: var(--c-line-2);
+  --plan-ring: var(--ring);
+  --plan-sunken: var(--c-surface-3);
+  --plan-text: var(--c-text);
+  --plan-text-2: var(--c-text-2);
+  --plan-text-3: var(--c-text-3);
+  --plan-warn: var(--c-warn);
+  --plan-warn-soft: var(--c-warn-soft);
+  /* ── 兼容层 2：早期 styles.css / batch/styles.css 的变量名 ─────────────── */
+  --blue: var(--c-accent);
+  --blue-light: var(--c-accent-soft);
+  --ink: var(--c-text);
+  --text: var(--c-text-2);
+  --muted: var(--c-text-3);
+  --border: var(--c-line);
+  --surface: var(--c-surface-3);
+  --radius: var(--r-md);
+  --soft: var(--c-surface-2);
+  --field: var(--c-line-2);
+  --group-bg: var(--c-surface-3);
+  --warning: var(--c-warn);
+  --warning-bg: var(--c-warn-soft);
+  --warning-border: var(--c-warn-line);
+  --text-note: var(--fs-12);
+  --text-field: var(--fs-13);
+  --text-body: var(--fs-14);
+  --text-heading: var(--fs-16);
+  --page-pad: var(--sp-28);
+  --panel-pad: var(--sp-20);
+  --control-height: 36px;
+}
+
+/* ── 全局统一：滚动条 / 选中 / 占位符 ────────────────────────────────────
+   这三样原来每个页面各写一套（有的直接吃浏览器默认样式），是「不像一个
+   产品」的主要观感来源。集中在这里，以后新页面自动继承。
+
+   注意（踩过的坑）：这里原来还写着 `* { scrollbar-width: thin; scrollbar-color: … }`。
+   Chromium 的规则是——只要 scrollbar-width / scrollbar-color 不是 auto，
+   ::-webkit-scrollbar 的那一整组自定义样式就全部失效。结果是全站滚动条一直是
+   "原生 thin"，下面这份配色/圆角/悬停全是死代码，抽屉里想单独调成 8px 也调不动。
+   所以现在只留 ::-webkit-scrollbar 一套，标准属性一律不写。 */
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--r-pill);
+  background: var(--c-line-2);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--c-line-3);
+  background-clip: padding-box;
+}
+
+::selection {
+  background: var(--c-accent-soft);
+  color: var(--c-text);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--c-text-4);
+  opacity: 1;
+}

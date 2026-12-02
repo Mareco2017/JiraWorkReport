@@ -8,3 +8,4 @@ Design: sophisticated, bold, compact custom geometric sans-serif lettering. Stro
 Color: the letters are a single flat warm charcoal, approximately #303136; clearly near-black dark gray, NOT pure black. Background #FFFFFF.
 Style: clean, minimal, premium flat vector-like typography with crisp edges. Quiet, purposeful and timeless.
 Constraints: wordmark only; no blue anywhere, no pure black, no symbols or pictograms, no clock, no document, no checkmark, no extra letters, no tagline, no border, no containing badge, no gradient, no texture, no shadow, no embossing, no 3D, no mockup, no multiple options. Do not reproduce the Atlassian corporate logo; create a fresh typographic treatment of the requested word. Deliver just one high-resolution square icon artwork.
+

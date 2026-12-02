@@ -1,21 +1,21 @@
-.jira-options{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:white}
+.jira-options{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:white}
 .jira-options #jiraHost .config-panel{border:0;border-radius:0}
 .month-section{border-top:1px solid var(--border);padding:16px var(--panel-pad) 18px}
-.month-heading,.month-controls,.month-entry,.month-issue,.month-search-actions{display:flex;align-items:center;gap:8px}
-.month-heading{justify-content:space-between;margin-bottom:12px}
-.month-heading h3{margin:0;font-size:14px;color:var(--ink);line-height:22px}
-.month-controls select{background:#fff;color:var(--ink);border:1px solid var(--field);border-radius:6px;height:32px;font-size:13px;padding:0 6px}
-.month-entry{justify-content:space-between;gap:16px}
-.month-issue{flex-wrap:wrap;gap:6px 10px;min-width:0}
-.month-key{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
-.month-name{font-weight:550;color:var(--ink);font-size:14px;overflow-wrap:anywhere}
-.month-source{font-size:12px;color:#57677b;background:#f0f4f8;border-radius:4px;padding:2px 6px}
-.month-empty{margin:0;color:var(--muted);line-height:20px;font-size:13px}
+.month-heading,.month-controls,.month-entry,.month-issue,.month-search-actions{display:flex;align-items:center;gap:var(--sp-8)}
+.month-heading{justify-content:space-between;margin-bottom:var(--sp-12)}
+.month-heading h3{margin:0;font-size:var(--fs-14);color:var(--ink);line-height:22px}
+.month-controls select{background:var(--c-surface);color:var(--ink);border:1px solid var(--field);border-radius:var(--r-sm);height:32px;font-size:var(--fs-13);padding:0 var(--sp-6)}
+.month-entry{justify-content:space-between;gap:var(--sp-16)}
+.month-issue{flex-wrap:wrap;gap:var(--sp-6) var(--sp-10);min-width:0}
+.month-key{font-variant-numeric:tabular-nums;color:var(--muted);font-size:var(--fs-13)}
+.month-name{font-weight:550;color:var(--ink);font-size:var(--fs-14);overflow-wrap:anywhere}
+.month-source{font-size:var(--fs-12);color:var(--c-text-2);background:var(--c-surface-3);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-6)}
+.month-empty{margin:0;color:var(--muted);line-height:20px;font-size:var(--fs-13)}
 .month-section button{white-space:nowrap}
-.month-editor{max-width:600px;display:grid;gap:8px}
-.month-search-actions{justify-content:flex-end;margin-top:4px}
-.month-results{display:grid;max-height:152px;overflow:auto;border:1px solid var(--border);border-radius:6px}
-.month-result{background:white;border:0;text-align:left;display:flex;align-items:center;gap:12px;min-height:34px;padding:5px 10px}
-.month-result[aria-pressed=true],.month-result:hover{background:var(--exe-brand-light);color:var(--exe-brand-click)}
-.month-message{color:var(--muted);font-size:12px;margin:2px 0 0}
+.month-editor{max-width:600px;display:grid;gap:var(--sp-8)}
+.month-search-actions{justify-content:flex-end;margin-top:var(--sp-4)}
+.month-results{display:grid;max-height:152px;overflow:auto;border:1px solid var(--border);border-radius:var(--r-sm)}
+.month-result{background:white;border:0;text-align:left;display:flex;align-items:center;gap:var(--sp-12);min-height:34px;padding:var(--sp-4) var(--sp-10)}
+.month-result[aria-pressed=true],.month-result:hover{background:var(--c-accent-softer);color:var(--c-accent-strong)}
+.month-message{color:var(--muted);font-size:var(--fs-12);margin:var(--sp-2) 0 0}
 .month-editor [hidden],.month-section [hidden]{display:none!important}

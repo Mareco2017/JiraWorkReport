@@ -1,0 +1,1271 @@
+
+/* ===========================================================================
+   极简版（Apple 风格）——列表即内容，默认只显示「名字 + 一句话」
+   ---------------------------------------------------------------------------
+   原则：
+   1. 不用卡片盒子。列表 = 分隔线 + 留白，行与行之间靠空隙分组。
+   2. 同一条信息只出现一次：优先级/状态用纯文字，不再套胶囊底。
+   3. 次要操作默认不显示，鼠标经过或键盘聚焦时才浮出。
+   4. 工具栏去掉所有边框，用一个浅灰输入框 + 纯文字分段表达。
+   5. 任何"概览条""筛选 chips""密度切换"都不做——那是堆东西。
+   本节覆盖前面的卡片样式（同为单一类选择器，靠顺序生效）。
+=========================================================================== */
+
+/* ── 列表：卡片 → 行 ─────────────────────────────────────────────────── */
+.plan-demand,
+.plan-card {
+  border: 0;
+  border-bottom: 1px solid var(--c-line-soft);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: var(--sp-12) var(--sp-8);
+  margin: 0;
+}
+
+.plan-demand:hover,
+.plan-card:hover {
+  background: var(--c-surface-2);
+  border-color: var(--c-line-soft);
+}
+
+.plan-demand.sel,
+.plan-card.sel {
+  background: var(--c-accent-softer);
+  border-color: var(--c-line-soft);
+}
+
+.plan-demand-list {
+  gap: 0;
+}
+
+/* 标题：15/500，只留一行，超长省略 */
+.plan-demand-title,
+.plan-card .plan-card-top {
+  font-size: var(--fs-15);
+  font-weight: var(--fw-medium);
+  color: var(--c-text);
+  line-height: var(--lh-tight);
+}
+
+/* 副信息：12 灰，只用 · 分隔，不再堆项目/标签 */
+.plan-demand-meta,
+.plan-card-meta {
+  margin-top: var(--sp-4);
+  gap: var(--sp-4) var(--sp-8);
+  font-size: var(--fs-12);
+  color: var(--c-text-3);
+}
+
+.plan-demand-note,
+.plan-card-note {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--c-text-4);
+}
+
+/* ── 标签降级：胶囊 → 纯文字 ─────────────────────────────────────────── */
+.plan-pill,
+.plan-tag {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-3);
+  letter-spacing: 0;
+}
+
+.plan-pill.p-high,
+.plan-pill.p-urgent,
+.plan-tag.warn {
+  color: var(--c-danger);
+  background: none;
+}
+
+.plan-pill.p-mid,
+.plan-tag {
+  color: var(--c-text-3);
+}
+
+/* 优先级/锁定这类角标：贴右、极轻 */
+.plan-demand-top,
+.plan-card-top {
+  align-items: baseline;
+}
+
+/* ── 行内操作：默认隐形 ──────────────────────────────────────────────── */
+.plan-card-actions {
+  gap: var(--sp-8);
+  margin-top: var(--sp-6);
+}
+
+.plan-card-actions button,
+.plan-card-actions .plan-link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-11);
+  color: var(--c-text-4);
+}
+
+.plan-card-actions button:hover,
+.plan-card-actions .plan-link:hover {
+  color: var(--c-accent);
+  background: none;
+}
+
+/* ── 工具条：去边框，只留下划线感 ────────────────────────────────────── */
+.plan-toolbar {
+  gap: var(--sp-8);
+  padding: var(--sp-4) 0 var(--sp-8);
+  border-bottom: 1px solid var(--c-line-soft);
+}
+
+.plan-search,
+.plan-toolbar input[type='search'],
+.plan-toolbar input[type='date'] {
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--c-surface-3);
+  padding: 0 var(--sp-10);
+  font-size: var(--fs-13);
+  color: var(--c-text);
+}
+
+.plan-search:focus,
+.plan-toolbar input[type='search']:focus,
+.plan-toolbar input[type='date']:focus {
+  outline: 2px solid var(--c-accent-line);
+  outline-offset: 0;
+  background: var(--c-surface);
+}
+
+.plan-toolbar select {
+  height: 32px;
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-13);
+  color: var(--c-text-2);
+  padding: 0 var(--sp-4);
+}
+
+.plan-range,
+.plan-range-sep {
+  font-size: var(--fs-12);
+  color: var(--c-text-4);
+}
+
+/* 分段控件：去掉底色与边框，激活态只靠字重和颜色 */
+.plan-seg button,
+.plan-view-switch button {
+  height: 32px;
+  padding: 0 var(--sp-8);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  font-size: var(--fs-13);
+  color: var(--c-text-3);
+  font-weight: var(--fw-regular);
+}
+
+.plan-seg button.active,
+.plan-view-switch button.active {
+  color: var(--c-accent);
+  font-weight: var(--fw-bold);
+  background: none;
+  box-shadow: none;
+}
+
+.plan-seg button:hover,
+.plan-view-switch button:hover {
+  color: var(--c-text);
+  background: var(--c-surface-3);
+}
+
+/* ── 工作量：盒子 → 一行细字 + 3px 进度 ──────────────────────────────── */
+.plan-workload {
+  border: 0;
+  background: none;
+  border-radius: 0;
+  padding: 0 0 var(--sp-8);
+  font-size: var(--fs-11);
+  color: var(--c-text-4);
+  gap: var(--sp-8);
+}
+
+.plan-track {
+  height: 3px;
+  background: var(--c-surface-4, #e6ebf2);
+}
+
+.plan-track i {
+  background: var(--c-accent);
+}
+
+/* ── 详情抽屉：白底、左细线、无阴影，字段两行式 ──────────────────────── */
+/* 宽度必须交给布局变量决定，直接写 width 会把右侧的关闭按钮挤出视口 */
+.plan-layout {
+  --plan-side-w: 400px;
+}
+
+.plan-side {
+  min-width: 0;
+  border-left: 1px solid var(--c-line);
+  background: var(--c-surface);
+  box-shadow: none;
+}
+
+/* 关闭按钮：永远可见、居右上，鼠标经过才显底色 */
+.plan-side-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  padding: var(--sp-8) var(--sp-8) 0;
+}
+
+.plan-side-close {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--c-text-3);
+  font-size: var(--fs-18);
+  line-height: 1;
+}
+
+.plan-side-close:hover {
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.plan-side-body {
+  padding: 0 var(--sp-20) var(--sp-20);
+  gap: var(--sp-16);
+}
+
+/* 详情本身不再是一张卡片：抽屉是唯一的白面，避免"抽屉里套卡片" */
+.plan-detail {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  min-height: 0;
+}
+
+/* 标题是全页唯一的视点：20px / 700 / 近黑。
+   实测（canvas 墨迹像素）雅黑只有 Regular/Bold 两档，600 会被直接映射成 Bold，
+   所以 600→700 一个像素都不变——加粗的唯一有效手段是换更大的字号 + 更黑的字色。
+   --c-text(#28323f) 是带蓝的板岩灰，压在白面上会"发灰"，标题必须用近黑。 */
+.plan-detail-head h2 {
+  font-size: var(--fs-20);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.3px;
+  color: var(--c-text-strong);
+  margin: 0;
+}
+
+.plan-detail-tags {
+  gap: var(--sp-8);
+  margin-top: var(--sp-6);
+}
+
+/* 字段区：标签左、值右，一行一项；长值换行不再挤成三行 */
+.plan-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+}
+
+.plan-facts > div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: var(--sp-8);
+  align-items: baseline;
+}
+
+.plan-facts dt {
+  font-size: var(--fs-12);
+  color: var(--c-text-4);
+  font-weight: var(--fw-regular);
+  margin: 0;
+}
+
+.plan-facts dd {
+  font-size: var(--fs-13);
+  color: var(--c-text);
+  margin: 0;
+}
+
+.plan-detail-actions {
+  border-top: 1px solid var(--c-line-soft);
+  padding-top: var(--sp-12);
+  gap: var(--sp-8);
+}
+
+.plan-detail-actions button {
+  height: 32px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-13);
+  border: 1px solid var(--c-line);
+  background: var(--c-surface);
+}
+
+.plan-detail-actions button.primary,
+.plan-detail-actions .primary {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+  color: var(--c-surface);
+}
+
+/* 分组标题（列表里若有） */
+.plan-sub {
+  font-size: var(--fs-11);
+  letter-spacing: 0.4px;
+  color: var(--c-text-4);
+  font-weight: var(--fw-medium);
+}
+
+/* ── 第二轮微调：去掉最后几个噪音点 ─────────────────────────────────── */
+
+/* 拖拽把手在每行开头显示成一个小竖块，纯噪音——整行本来就可拖 */
+.plan-grip {
+  display: none;
+}
+
+/* 搜索框固定宽度，不占满整行 */
+.plan-search,
+.plan-toolbar input[type="search"] {
+  flex: 0 1 320px;
+  max-width: 320px;
+}
+
+/* 日期区间只保留两个日期，中间的"至"降淡 */
+.plan-range {
+  gap: var(--sp-4);
+}
+
+.plan-range span {
+  display: none;
+}
+
+.plan-range-sep {
+  font-size: var(--fs-11);
+  color: var(--c-text-4);
+}
+
+/* 右侧角标不贴窗口边 */
+.plan-demand-top,
+.plan-card-tags {
+  padding-right: var(--sp-8);
+}
+
+.plan-card-tags {
+  margin-left: auto;
+}
+
+/* 工作量：2px 细线、降亮度，不做视觉主角 */
+.plan-track {
+  height: 2px;
+  background: var(--c-surface-3);
+}
+
+.plan-track i {
+  background: var(--c-accent);
+  opacity: 0.55;
+}
+
+.plan-workload-text {
+  font-size: var(--fs-11);
+  color: var(--c-text-4);
+}
+
+/* 行内留白：上多下少，读起来像段落而不是表格 */
+.plan-card,
+.plan-demand {
+  padding: var(--sp-12) var(--sp-10);
+}
+
+/* ── 画布与面板：把"区块"补回来 ────────────────────────────────────────
+   极简 ≠ 空白一片。结构靠三件东西表达：
+   ① 浅灰画布（content area 底）  ② 白色面板（列表 / 抽屉）  ③ 面板内细分隔线
+   只在事项/需求这类规划页生效（工时、周报、AI 页面不受影响）。
+--------------------------------------------------------------------------- */
+body:has(.planner) {
+  background: var(--c-surface-3);
+}
+
+/* 画布可能盖在 .shell 上，这里一起管，保证浅灰真的透出来 */
+body:has(.planner) .shell {
+  background: var(--c-surface-3);
+}
+
+/* 列表面板 */
+.plan-main {
+  background: var(--c-surface);
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-lg);
+  padding: var(--sp-16) var(--sp-20) var(--sp-8);
+}
+
+.plan-layout {
+  gap: var(--sp-16);
+}
+
+/* 工作量条成为面板里的第一行，右侧对齐面板内边距 */
+.plan-workload {
+  padding-bottom: var(--sp-10);
+}
+
+/* 工具栏下面板内的一条分隔线 */
+.plan-toolbar {
+  border-bottom: 1px solid var(--c-line-soft);
+  margin-bottom: var(--sp-4);
+}
+
+/* 行内左右留白跟面板对齐 */
+.plan-card,
+.plan-demand {
+  padding: var(--sp-12) var(--sp-4);
+}
+
+.plan-body {
+  padding: 0 var(--sp-2) var(--sp-12);
+}
+
+/* 选中行：浅蓝底 + 左侧 2px 主色，替代原来的整卡描边 */
+.plan-card.sel,
+.plan-demand.sel {
+  background: var(--c-accent-softer);
+  box-shadow: inset 2px 0 0 var(--c-accent);
+}
+
+/* 抽屉面板：白面 + 圆角 + 上下贯通，内容在其中滚动 */
+.plan-side {
+  background: var(--c-surface);
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.plan-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-16);
+  min-height: 100%;
+  padding-bottom: var(--sp-4);
+}
+
+/* 底部操作条：贴在抽屉底部，滚动时不动 */
+.plan-detail-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: var(--sp-12) 0 var(--sp-4);
+  background: var(--c-surface);
+  border-top: 1px solid var(--c-line-soft);
+}
+
+/* 抽屉里的分区块（期望窗口 / 说明 / 关联）：浅灰底，不再是白套白 */
+.plan-window,
+.plan-note,
+.plan-rt,
+.plan-rt-bar,
+.plan-block {
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+}
+
+/* 分区标题与正文之间留出呼吸 */
+.plan-detail h3,
+.plan-detail .plan-sub {
+  margin-bottom: var(--sp-6);
+}
+
+/* ── 可拖拽的列表行 ───────────────────────────────────────────────────
+   ① 把手（⋮⋮）默认隐形，鼠标经过整行才浮现 → 平时干净，需要时看得见
+   ② 光标即提示：平时箭头，悬停 grab，拖起来 grabbing
+   ③ 行与行之间用清晰的发丝线，行高统一，扫读不会串行
+   ④ 插入位置用 2px 主色线 + 光晕，落到哪一格看得明明白白
+------------------------------------------------------------------- */
+
+.plan-card,
+.plan-demand {
+  border-bottom: 1px solid var(--c-line);
+  min-height: 56px;
+  transition: background 0.12s ease;
+}
+
+/* 悬停：整行浅灰底，比原来的浅一层阴影更清楚，也不再加边框/阴影噪音 */
+.plan-card:hover,
+.plan-demand:hover {
+  background: var(--c-surface-2);
+  box-shadow: none;
+  cursor: grab;
+}
+
+.plan-card.sel,
+.plan-demand.sel {
+  background: var(--c-accent-softer);
+  box-shadow: inset 2px 0 0 var(--c-accent);
+}
+
+.plan-card.dragging,
+.plan-demand.dragging {
+  cursor: grabbing;
+  opacity: 0.5;
+  background: var(--c-surface-2);
+}
+
+/* 把手：默认不占视觉，悬停/选中时以极低对比度出现 */
+.plan-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  margin-right: var(--sp-6);
+  color: var(--c-line-3);
+  font-size: var(--fs-11);
+  letter-spacing: -1px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.plan-card:hover .plan-grip,
+.plan-card.sel .plan-grip,
+.plan-card:focus-within .plan-grip {
+  opacity: 1;
+}
+
+/* 插入提示：加粗到 2px 并带一圈淡光，替代原来几乎看不见的细线 */
+.plan-card.drop-before::before,
+.plan-card.drop-after::after {
+  height: 2px;
+  background: var(--c-accent);
+  border-radius: 2px;
+  box-shadow: 0 0 0 3px var(--c-accent-soft);
+}
+
+.plan-card.drop-before::before {
+  top: -2px;
+}
+
+.plan-card.drop-after::after {
+  bottom: -2px;
+}
+
+/* ── 操作按钮的语义色 ─────────────────────────────────────────────────
+   规则：正向推进=主色蓝，完成=成功绿，破坏性=危险红，其余中性灰。
+   行内按钮只给文字上色（极简风格不铺底色），抽屉底部是真按钮，才用描边/填充。
+------------------------------------------------------------------- */
+
+/* 行内：一律先中性，再按语义覆盖 */
+.plan-card-actions button,
+.plan-demand-actions button {
+  color: var(--c-text-3);
+  font-weight: var(--fw-medium);
+}
+
+.plan-card-actions button:hover,
+.plan-demand-actions button:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 完成 / 重新打开 → 成功绿 */
+.plan-card-actions button[data-act="task-done"],
+.plan-card-actions button[data-act="task-todo"],
+.plan-demand-actions button[data-act="demand-done"] {
+  color: var(--c-ok);
+}
+
+/* 开始 / 记工时 / 拆解 / 关联 → 主色蓝 */
+.plan-card-actions button[data-act="task-doing"],
+.plan-card-actions button[data-act="task-log"],
+.plan-demand-actions button[data-act="demand-to-task"],
+.plan-demand-actions button[data-act="demand-link-task"] {
+  color: var(--c-accent);
+}
+
+/* 删除 → 危险红 */
+.plan-card-actions button[data-act="task-del"],
+.plan-demand-actions button[data-act="demand-del"] {
+  color: var(--c-danger);
+}
+
+/* 抽屉底部：主操作=成功绿填充，建设性操作=蓝字描边，删除=红字描边 */
+.plan-detail-actions .plan-btn.primary {
+  background: var(--c-ok);
+  border-color: var(--c-ok);
+  color: var(--c-surface);
+}
+
+.plan-detail-actions .plan-btn.primary:hover {
+  background: var(--c-ok-strong);
+  border-color: var(--c-ok-strong);
+}
+
+.plan-detail-actions .plan-btn[data-act="task-log"],
+.plan-detail-actions .plan-btn[data-act="task-doing"],
+.plan-detail-actions .plan-btn[data-act="demand-to-task"],
+.plan-detail-actions .plan-btn[data-act="demand-link-task"] {
+  color: var(--c-accent);
+  border-color: var(--c-accent-line);
+}
+
+.plan-detail-actions .plan-btn[data-act="task-del"],
+.plan-detail-actions .plan-btn[data-act="demand-del"] {
+  color: var(--c-danger);
+  border-color: var(--c-danger-line);
+}
+
+/* ── 分区标题 ─────────────────────────────────────────────────────────
+   只给"看不出是什么"的区块加名字（如抽屉里的字段组），整片列表不加标题。
+------------------------------------------------------------------- */
+.plan-detail .plan-section-title {
+  margin: 0;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--c-text-2);
+}
+
+/* ===========================================================================
+   详情抽屉改造（P0 + P1）—— 让"第一眼"有落点
+   ---------------------------------------------------------------------------
+   五条规则，后面所有选择器都服从它们：
+   1. 三层层级：类型标签 → 标题 → 分组小标题，字号/明度一路递减，眼睛有顺序。
+   2. 一条左基线：抽屉里所有内容只吃 --sp-20 内边距，盒子不得再向内缩。
+   3. 间距只有三档：分组之间 20、小标题到内容 8、行内 2–4。
+   4. 只读不像表单：日期框平铺成文本，hover 才浮出下划线。
+   5. 胶囊统一规格：22px 高 / 3px 圆角 / tint 底 + 深一阶文字。
+   这不是"换配色"，是把每个元素从"同一个音量"改成"有主有次"。
+=========================================================================== */
+
+/* ── 规则 3：分组之间的刻度 ──────────────────────────────────────────── */
+.plan-detail:not(.plan-editor) {
+  gap: var(--sp-20);
+}
+
+.plan-detail-head {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── 规则 1：类型标签，比标题先被读到 ────────────────────────────────── */
+.plan-detail-kind {
+  align-self: flex-start;
+  margin-bottom: var(--sp-8);
+  padding: 0 var(--sp-6);
+  border-radius: var(--r-xs);
+  background: var(--c-accent-soft);
+  color: var(--c-accent-strong);
+  font-size: var(--fs-10);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.4px;
+  line-height: 16px;
+}
+
+/* ── 规则 1：标题最多两行，多出来的折起来 ────────────────────────────── */
+.plan-detail-title.is-folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.plan-detail-head.is-expanded .plan-detail-title.is-folded {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
+.plan-title-fold {
+  align-self: flex-start;
+  margin-top: var(--sp-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  color: var(--c-accent);
+  cursor: pointer;
+}
+
+.plan-title-fold:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.plan-detail-tags {
+  margin-top: var(--sp-10);
+  gap: var(--sp-6);
+}
+
+/* ── 规则 1 + 2：分组本体（小标题 + 内容共用一个左边缘） ──────────────── */
+.plan-dsec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+
+.plan-dsec > .plan-section-title {
+  margin: 0;
+}
+
+.plan-dsec-badge {
+  margin-left: var(--sp-6);
+  padding: 0 var(--sp-6);
+  border-radius: var(--r-xs);
+  background: var(--c-surface-3);
+  color: var(--c-text-3);
+  font-size: var(--fs-10);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0;
+}
+
+/* ── 正文段落：去盒子，只留文字（白套白/灰套灰是"没设计"的主要观感） ── */
+.plan-block-body {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-loose);
+  color: var(--c-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.plan-detail .plan-block-empty {
+  padding: 0;
+  font-size: var(--fs-12);
+  color: var(--c-text-4);
+}
+
+.plan-detail .plan-block-hint {
+  margin: 0;
+  font-size: var(--fs-11);
+  line-height: var(--lh-base);
+  color: var(--c-text-4);
+}
+
+/* 只读富文本（验收标准 / 需求说明）：内容就应该是内容，不是输入框的样子 */
+.plan-detail .plan-rt.readonly {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  max-height: none;
+  font-size: var(--fs-13);
+  line-height: var(--lh-loose);
+  color: var(--c-text);
+}
+
+/* 富文本里的块级元素原本吃 UA 默认值（p 上下 12px、ul 缩进 40px），
+   在抽屉里既松又深；统一成和正文同一套节奏。 */
+.plan-detail .plan-rt :is(p, ul, ol) {
+  margin: 0 0 var(--sp-8);
+}
+
+.plan-detail .plan-rt > :last-child,
+.plan-detail .plan-rt li:last-child {
+  margin-bottom: 0;
+}
+
+.plan-detail .plan-rt :is(ul, ol) {
+  padding-left: var(--sp-20);
+}
+
+.plan-detail .plan-rt li {
+  margin-bottom: var(--sp-2);
+}
+
+.plan-detail .plan-rt li::marker {
+  color: var(--c-text-4);
+}
+
+.plan-detail .plan-rt strong {
+  font-weight: 700;
+  color: var(--c-text-strong);
+}
+
+.plan-detail .plan-rt a {
+  color: var(--c-accent);
+  text-decoration: none;
+}
+
+/* 事项抽屉里的「说明」原本是一个带边框的灰盒子，和需求抽屉的扁平正文不是一套；
+   只读态统一成文字，box 只在空态（.empty）时留虚线提示。 */
+.plan-detail .plan-note:not(.empty) {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  margin-bottom: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-loose);
+  color: var(--c-text);
+}
+
+/* ── 规则 3：事实行 26px 一致节奏，右侧值同一条基线 ──────────────────── */
+.plan-detail .plan-facts {
+  gap: 0;
+}
+
+.plan-detail .plan-facts > div {
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: baseline;
+  min-height: 26px;
+  padding: var(--sp-2) 0;
+}
+
+/* ── 规则 4：期望窗口在只读态是"文字 + 一条虚线"，不是两个空输入框 ──── */
+.plan-dsec--window .plan-window-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--sp-10);
+}
+
+.plan-dsec--window .plan-field {
+  gap: 0;
+}
+
+.plan-dsec--window .plan-field > span {
+  font-size: var(--fs-10);
+  font-weight: var(--fw-medium);
+  letter-spacing: 0.4px;
+  color: var(--c-text-4);
+}
+
+.plan-dsec--window .plan-window-row input[type="date"] {
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text);
+}
+
+.plan-dsec--window .plan-window-row input[type="date"]:hover {
+  border-bottom-color: var(--c-line-2);
+}
+
+.plan-dsec--window .plan-window-row input[type="date"]:focus {
+  border-bottom-color: var(--c-accent);
+  outline: none;
+  box-shadow: none;
+}
+
+.plan-dsec--window .plan-window-row input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.3;
+  cursor: pointer;
+}
+
+.plan-dsec--window .plan-window-row input[type="date"]:hover::-webkit-calendar-picker-indicator,
+.plan-dsec--window .plan-window-row input[type="date"]:focus::-webkit-calendar-picker-indicator {
+  opacity: 0.7;
+}
+
+.plan-window-clear {
+  align-self: center;
+  height: 24px;
+  padding: 0 var(--sp-6);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  font-size: var(--fs-11);
+  color: var(--c-text-4);
+}
+
+.plan-window-clear:hover {
+  background: var(--c-surface-3);
+  color: var(--c-text-2);
+}
+
+/* 没设窗口时只给一行「未设置 + 设置窗口」，不要先摆两个空日期框占位 */
+.plan-window-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  font-size: var(--fs-12);
+  color: var(--c-text-4);
+}
+
+.plan-window-set {
+  height: 22px;
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-xs);
+  background: none;
+  font-size: var(--fs-11);
+  color: var(--c-text-2);
+}
+
+.plan-window-set:hover {
+  border-color: var(--c-accent-line);
+  background: var(--c-accent-softer);
+  color: var(--c-accent);
+}
+
+/* ── 规则 3：空字段不再各占一块，全部收进这一行 ─────────────────────── */
+.plan-missing {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px dashed var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+  font-size: var(--fs-11);
+  line-height: var(--lh-base);
+  color: var(--c-text-4);
+}
+
+.plan-missing > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plan-missing-add {
+  margin-left: auto;
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 0 var(--sp-6);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  color: var(--c-accent);
+  white-space: nowrap;
+}
+
+.plan-missing-add:hover {
+  background: var(--c-accent-soft);
+}
+
+/* ── 关联事项：可点进去的实体，用"卡片"和正文区分开 ─────────────────── */
+.plan-detail .plan-link-list {
+  gap: var(--sp-6);
+  margin: 0;
+}
+
+.plan-detail .plan-link-list li {
+  gap: var(--sp-4);
+}
+
+.plan-entity {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-entity:hover {
+  border-color: var(--c-accent-line);
+  background: var(--c-accent-softer);
+}
+
+.plan-entity-main {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-12);
+  color: var(--c-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-entity-meta {
+  flex: 0 0 auto;
+  font-size: var(--fs-10);
+  color: var(--c-text-4);
+  white-space: nowrap;
+}
+
+.plan-entity-go {
+  flex: 0 0 auto;
+  font-size: var(--fs-13);
+  color: var(--c-line-3);
+}
+
+.plan-detail .plan-unlink {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--c-text-4);
+  font-size: var(--fs-13);
+  line-height: 1;
+}
+
+.plan-detail .plan-unlink:hover {
+  background: var(--c-danger-soft);
+  color: var(--c-danger);
+}
+
+/* ── 规则 1：底部只有 1 个主操作，其余降级成文字，删除收进「更多」 ──── */
+.plan-detail--demand .plan-detail-actions {
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+.plan-detail--demand .plan-detail-status,
+.plan-detail--demand .plan-detail-tools {
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.plan-detail--demand .plan-detail-tools {
+  margin-left: auto;
+}
+
+/* 主操作锁成主色蓝：绿色在这个产品里是「完成」的语义，拆解不是完成 */
+.plan-detail--demand .plan-detail-actions .plan-btn.primary {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+  color: var(--c-surface);
+}
+
+.plan-detail--demand .plan-detail-actions .plan-btn.primary:hover {
+  background: var(--c-accent-strong);
+  border-color: var(--c-accent-strong);
+  color: var(--c-surface);
+}
+
+.plan-detail--demand .plan-detail-tools .plan-btn--text,
+.plan-detail--demand .plan-more > summary {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--c-text-2);
+  font-weight: var(--fw-medium);
+}
+
+.plan-detail--demand .plan-detail-tools .plan-btn--text:hover,
+.plan-detail--demand .plan-more > summary:hover,
+.plan-detail--demand .plan-more[open] > summary {
+  border-color: transparent;
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.plan-more {
+  position: relative;
+}
+
+.plan-more > summary {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--sp-10);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-12);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.plan-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* 菜单向上弹：操作条永远贴在抽屉底部，向下会被裁掉 */
+.plan-more-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--sp-6));
+  min-width: 132px;
+  padding: var(--sp-4);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  box-shadow: var(--sh-2);
+  z-index: 5;
+}
+
+.plan-more-menu button {
+  display: block;
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  padding: 0 var(--sp-8);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  text-align: left;
+  font-size: var(--fs-12);
+  color: var(--c-danger);
+}
+
+.plan-more-menu button:hover {
+  border-color: transparent;
+  background: var(--c-danger-soft);
+  color: var(--c-danger-strong);
+}
+
+/* ── 规则 5：胶囊统一规格（抽屉里才用带底的胶囊，列表里仍是纯文字） ──── */
+.plan-detail .plan-pill {
+  height: 22px;
+  padding: 0 var(--sp-6);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  letter-spacing: 0;
+  background: var(--c-surface-3);
+  color: var(--c-text-2);
+}
+
+.plan-detail .plan-pill.p-high,
+.plan-detail .plan-pill.q-q1 { background: var(--c-danger-soft); color: var(--c-danger-strong); }
+.plan-detail .plan-pill.p-mid,
+.plan-detail .plan-pill.q-q2,
+.plan-detail .plan-pill.warn,
+.plan-detail .plan-pill.status-evaluating { background: var(--c-warn-soft); color: var(--c-warn-strong); }
+.plan-detail .plan-pill.p-low,
+.plan-detail .plan-pill.q-q3,
+.plan-detail .plan-pill.link,
+.plan-detail .plan-pill.status-scheduled { background: var(--c-accent-soft); color: var(--c-accent-strong); }
+.plan-detail .plan-pill.q-q4,
+.plan-detail .plan-pill.lock,
+.plan-detail .plan-pill.status-inbox { background: var(--c-surface-3); color: var(--c-text-3); }
+.plan-detail .plan-pill.ok,
+.plan-detail .plan-pill.done,
+.plan-detail .plan-pill.status-done { background: var(--c-ok-soft); color: var(--c-ok-strong); }
+
+/* ── 编辑态：标题的字数引导（写成长段落是详情不好看的头号原因） ──────── */
+.plan-field--title textarea {
+  min-height: 54px;
+}
+
+.plan-field-count {
+  align-self: flex-end;
+  font-size: var(--fs-10);
+  font-style: normal;
+  color: var(--c-text-4);
+}
+
+.plan-field-count.is-over {
+  color: var(--c-warn-strong);
+  font-weight: var(--fw-bold);
+}
+
+/* ===========================================================================
+   面板骨骼（2026-11-19）—— "少一个盒子"上一轮做过头了
+   ---------------------------------------------------------------------------
+   只读**内容**确实不该套框，但"面板结构"和"交互控件"必须有边界：
+   整块抽屉没有任何一条线时，读者看到的就是一段裸文本，找不到分组，也不知道
+   日期那两个玩意能点。三条规则：
+   1. 结构边界 = 1px 发丝线 --c-line-soft（分区之间、标题与内容之间）；
+   2. 控件边界 = 1px --c-line + 圆角（日期框），hover/focus 才变深变主色；
+   3. 只用线，不叠加投影——投影会和已有的 --c-line 打架，看起来脏。
+=========================================================================== */
+
+/* ── 规则 1：分区骨架。间距交给 padding，分隔交给发丝线 ───────────────── */
+.plan-detail:not(.plan-editor) {
+  gap: 0;
+}
+
+.plan-detail:not(.plan-editor) > .plan-detail-head {
+  padding-bottom: var(--sp-16);
+}
+
+.plan-detail:not(.plan-editor) > .plan-dsec {
+  padding: var(--sp-16) 0;
+  border-top: 1px solid var(--c-line-soft);
+}
+
+.plan-detail:not(.plan-editor) > .plan-dsec:last-child {
+  padding-bottom: var(--sp-8);
+}
+
+/* 分区标题贴在分隔线上方的那 16px 里，和上一条线保持距离 */
+.plan-detail:not(.plan-editor) > .plan-dsec > .plan-section-title {
+  margin-bottom: 0;
+}
+
+/* ── 规则 2：交互控件恢复边框（无框 = 看起来像文本，没人知道能点） ───── */
+.plan-detail .plan-dsec--window .plan-window-row input[type="date"] {
+  height: 28px;
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+
+.plan-detail .plan-dsec--window .plan-window-row input[type="date"]:hover {
+  border-color: var(--c-line-2);
+}
+
+.plan-detail .plan-dsec--window .plan-window-row input[type="date"]:focus {
+  border-color: var(--c-accent);
+  outline: none;
+  box-shadow: none;
+}
+
+/* 两个日期框下面那行提示，和框拉开 6px，别贴着 */
+.plan-detail .plan-dsec--window .plan-block-hint {
+  margin-top: var(--sp-6);
+}
+
+/* ── 规则 3：吸底操作区与内容之间要有硬边界 ───────────────────────────── */
+.plan-detail:not(.plan-editor) .plan-detail-actions {
+  border-top: 1px solid var(--c-line);
+  padding-top: var(--sp-12);
+  padding-bottom: var(--sp-4);
+  background: var(--c-surface);
+}
+
+/* ── 规则 3：滚动条也属于"边框"，细、浅、不抢戏 ─────────────────────────
+   注意：只要元素上写了 scrollbar-width（哪怕是 thin），Chromium 就会忽略
+   ::-webkit-scrollbar 的自定义样式，滚回原生 10/15px。所以 planner.css 里那句
+   scrollbar-width:thin 已经删掉，这里才吃得到 webkit 伪元素。 */
+.plan-side-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.plan-side-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.plan-side-body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--r-pill);
+  background-clip: content-box;
+  background-color: var(--c-line-2);
+}
+
+.plan-side-body::-webkit-scrollbar-thumb:hover {
+  background-color: var(--c-line-3);
+}
