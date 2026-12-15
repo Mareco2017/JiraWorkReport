@@ -7,6 +7,6 @@ test('TC-051/052 显示名与发布目录统一，内部身份和私有文件排
  assert.equal(JSON.parse(pkg).name,'jira-workbench');
  assert.ok(script.includes("name:'PM工作台'"));
  assert.ok(script.includes("appBundleId:'com.electron.jira'"));
- for(const token of ['PM工作台-v','PM工作台.app','PM工作台.exe','projects','personal-todos','site-defaults.local.json'])assert.ok(ci.includes(token),token);
+ for(const token of ['PMWorkbench-v','PM工作台.app','PM工作台.exe','projects','personal-todos','site-defaults.local.json'])assert.ok(ci.includes(token),token);
  assert.doesNotMatch(ci,/JIRAWorkReport|JIRA工时填报/);
 });

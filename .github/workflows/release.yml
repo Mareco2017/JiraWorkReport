@@ -92,7 +92,8 @@ jobs:
               assert.equal(binary.readUInt32LE(header),0x4550);
               assert.equal(binary.readUInt16LE(header+4),0x8664);
             }
-            const name='PM工作台-v'+pkg.version+'-'+label+'.zip';
+            // GitHub 会替换附件名里的中文，ZIP 使用英文名，确保下载后可直接校验。
+            const name='PMWorkbench-v'+pkg.version+'-'+label+'.zip';
             fs.copyFileSync(folder+'.zip','release-assets/'+name);
             artifacts.push({name,platform,arch,bytes:fs.statSync(folder+'.zip').size,sha256:hash(fs.readFileSync(folder+'.zip')),asarSHA256:hash(fs.readFileSync(archive))});
           }
