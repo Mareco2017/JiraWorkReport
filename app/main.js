@@ -1,4 +1,4 @@
-import {app,BrowserWindow,ipcMain,dialog,shell,safeStorage} from 'electron';
+import {app,Menu,BrowserWindow,ipcMain,dialog,shell,safeStorage} from 'electron';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {access} from 'node:fs/promises';
@@ -15,6 +15,17 @@ import {loadSiteDefaults} from './site-defaults.js';
 const directory=dirname(fileURLToPath(import.meta.url));
 let window;
 app.whenReady().then(async()=>{
+// 只更改可见菜单，保留运行时名称、默认 userData 和系统安全存储身份。
+if(process.platform==='darwin'){
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {label:'PM工作台',submenu:[
+      {role:'about',label:'关于 PM工作台'},{type:'separator'},{role:'services'},
+      {type:'separator'},{role:'hide',label:'隐藏 PM工作台'},{role:'hideOthers'},
+      {role:'unhide'},{type:'separator'},{role:'quit',label:'退出 PM工作台'}
+    ]},
+    {role:'fileMenu'},{role:'editMenu'},{role:'viewMenu'},{role:'windowMenu'},{role:'help'}
+  ]));
+}
 const siteDefaults=await loadSiteDefaults(directory);
 const dataRoot=app.getPath('userData');
 const store=new Store(dataRoot);
@@ -45,7 +56,7 @@ const service=new WorkbenchService({
   openExternal: url=>shell.openExternal(url)
 });
 async function createWindow(){
-window=new BrowserWindow({width:1200,height:750,minWidth:1024,minHeight:720,title:'JIRA工时填报',backgroundColor:'#fff',webPreferences:{preload:join(directory,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+window=new BrowserWindow({width:1200,height:750,minWidth:1024,minHeight:720,title:'PM工作台',backgroundColor:'#fff',webPreferences:{preload:join(directory,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
 window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
 window.webContents.on('will-navigate',event=>event.preventDefault());
 await window.loadFile(join(directory,'ui/index.html'));

@@ -33,6 +33,7 @@ app.whenReady().then(async()=>{
   assert.equal(totalNumber, want.find(row=>row[0]==='全部')[1]+' 项',label+' 当前分组总数');
   assert.match(await summary(),new RegExp('共 '+want.find(row=>row[0]==='全部')[1]+' 项待办'),label+' 结果栏');
  };
+ await run("document.querySelector('[data-page=todo]').click()");
  await wait("document.querySelectorAll('#groupNav .group-item').length===3 && document.querySelector('.todo-table tbody tr')");
  await expectCounts([['全部','5'],['产品','2'],['项目','2']],'无筛选');
  await run("document.querySelector('#statusFilter').value='待处理';document.querySelector('#statusFilter').dispatchEvent(new Event('change'))");

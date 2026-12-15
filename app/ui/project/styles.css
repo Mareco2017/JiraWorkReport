@@ -1,0 +1,232 @@
+.project-view .project-search{width:auto;margin:0 0 6px;font-weight:400}
+.project-view .project-search:focus-within{border-color:var(--exe-brand);box-shadow:inset 0 0 0 1px var(--exe-brand)}
+.project-view .project-search input:focus{box-shadow:none}
+.project-view .pool{margin-top:12px}
+.project-view .pool-action{display:flex;justify-content:flex-start}
+.project-view .task-note{font-size:12px;white-space:nowrap;display:inline-flex;gap:4px;color:#617086;align-items:center}
+.project-view .task-note svg{width:12px;height:12px}
+.project-view .task-note.done{color:#437458}
+.project-view .pool .req-name{display:block;color:#243247;font-size:14px;line-height:22px;font-weight:500;border:none;padding:0;text-align:left;background:none}
+.project-view .pool .req-name:hover,.project-view .pool .quiet-link:hover{color:var(--exe-brand-click);text-decoration:underline}
+.project-view .reviewing{color:#956338;background:#f7f8fa}
+/* 留白放在滚动区外，操作列滚到最右时仍停在同一个位置。 */
+.project-view .pool:has(>.todo-table){margin-right:16px;scroll-padding:38px var(--pin-right) 0 var(--pin-left)}
+.project-view .pool .todo-table{border-collapse:separate;border-spacing:0}
+.project-view .pool .todo-table [data-pin=left]{left:0}
+.project-view .pool .todo-table [data-pin=right]{right:0}
+/* 仅在下方有被遮住的列时提示横滚，避免半截字段值与固定列文字连读。 */
+.project-view .todo-table.more-left [data-pin=left]::after,
+.project-view .todo-table.more-right [data-pin=right]::after{
+ content:'';position:absolute;inset-block:0;width:1px;pointer-events:none;background:#e8ebef;
+}
+.project-view .todo-table [data-pin=left]::after{left:100%}
+.project-view .todo-table [data-pin=right]::after{right:100%}
+.project-view .pool .todo-table td[data-pin]{position:sticky;z-index:1;background:white}
+.project-view .pool .todo-table tr:hover td[data-pin]{background:#f9fbff}
+/* 整个表头吸顶，中间的 th 不单独分层，使跨越分界的 10px 命中区完整可用。 */
+.project-view .pool .todo-table thead{position:sticky;top:0;z-index:2}
+.project-view .pool .todo-table th[data-pin]{position:sticky;z-index:2}
+/* 两个末端把手各在列内侧，避免命中同一块区域。 */
+.project-view .pool th[data-pin=right] .col-grip{left:0;right:auto}
+.project-view .pool th:nth-last-child(2) .col-grip{right:var(--tail-gap)}
+.project-view .pool .todo-table th:last-child{padding-left:12px}
+.project-view .pool .todo-table td[data-pin=right]{padding-left:12px}
+.project-view .pool .todo-table .task-state{padding-right:calc(6px + var(--tail-gap))}
+.project-view .pool .todo-table tbody tr{height:56px;cursor:auto}
+.project-view .pool .todo-table th{position:relative;background:white;white-space:nowrap;text-align:left;padding:0 6px}
+.project-view .pool .todo-table td{padding:12px 6px}
+.project-view .pool .todo-table :is(th,td):first-child{padding-left:9px}
+.project-view .pool .todo-table :is(th,td):last-child{padding-right:12px}
+.project-view .pool .date-cell{font-variant-numeric:tabular-nums}
+.project-view .pool .quiet-link.issue{color:var(--exe-brand-click);font-variant-numeric:tabular-nums}
+.project-view .pool .col-grip{position:absolute;top:0;right:-5px;width:10px;height:100%;z-index:1;cursor:col-resize;touch-action:none;display:grid;place-items:center;user-select:none}
+.project-view .pool .col-label,.project-view .pool .quiet-link.issue,.project-view .pool .date-cell{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-view .pool .col-label{display:block}
+/* 透明命中区始终留在分界处，拖动时由指针捕获保留当前调节条。 */
+.project-view .col-grip::before{content:'';width:1px;height:12px;background:#a6b0bf;opacity:0}
+.project-view .pool .col-grip:focus-visible{outline-color:var(--muted)}
+.project-view .pool th:hover .col-grip::before,
+.project-view .pool .col-grip:is(:focus-visible,.moving)::before{opacity:1}
+
+.project-view .pool .req-name,.project-view .group-name,.project-view #currentGroupTitle{max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.project-view .page-heading{min-width:0}
+.project-view .group-total{flex:none}
+.project-view .pool .clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;display:block}
+.project-view .pool .status-badge{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.project-view .pool .task-state small{font-size:11px;color:#617086;margin-top:3px}
+.project-view .pool th,.project-view .field,.project-view .dialog-header h2,.project-view .editor-body{overflow-wrap:anywhere}
+.project-view .query-tools .chosen{background:var(--exe-brand-light);color:var(--exe-brand-click)}
+.project-view .pool-dialog{margin:auto;font-size:13px}
+.project-view .pool-dialog.editor-dialog{height:100vh;margin:0 0 0 auto}
+.project-view .pool-dialog:not(.editor-dialog) form{max-height:calc(100vh - 44px);display:flex;flex-direction:column}
+.project-view .pool-dialog .editor-body,.project-view .pool-dialog .manager-body{overflow:auto;line-height:1.7;min-height:0}
+.project-view .pool-dialog .dialog-header,.project-view .pool-dialog .dialog-footer{flex:none}
+.project-view .pool-dialog .dialog-header h2,.project-view .pool-dialog .field label{margin-top:0}
+.project-view .pool-dialog .field label{margin-bottom:7px}
+.project-view .pool-dialog .field .choice{display:inline-flex;gap:5px;align-items:center;font-weight:400;margin:3px 10px 3px 0}
+.project-view .pool-dialog .field-row{margin-bottom:25px}
+.project-view .pool-dialog .date-field-button{justify-content:space-between}
+.project-view .pool-dialog .group-type{color:#7b889b;font-size:11px}
+.project-view .pool-dialog .field textarea{width:100%;padding:9px 11px;font-size:13px}
+.project-view .pool-dialog .dialog-footer .managed-link{margin-right:auto;text-align:left;padding-left:0}
+.project-view .pool-dialog .field-error{font-size:11px;color:var(--danger);margin-top:4px}
+.project-view .pool-dialog .field-error:empty{display:none}
+.project-view .pool-dialog .date-popover{position:fixed}
+.project-view .pool-dialog .field [aria-invalid=true]{border-color:var(--danger)}
+.project-view #notice{margin:8px 0 0;display:flex;align-items:center;gap:10px}
+.project-view .managed-group-name,.project-view .pool-dialog .field label,.project-view .pool-dialog .dialog-header h2{line-height:1.5}
+.project-view .project-search{flex:none}
+.project-view .pool-dialog .field .quiet-link{margin-top:5px}
+.project-view .pool-dialog .managed-group-row .quiet-link{margin:0}
+.project-view .pool-dialog .editor-body p{margin:0 0 8px}
+.project-view .pool-dialog .editor-body p:last-child{margin:0}
+.project-view .pool-dialog .dialog-footer{align-items:center}
+.project-view .query-tools .search-control{margin:0}
+.project-view .pool-dialog .inline-alert{margin:8px 24px}
+.project-view .pool-dialog .dialog-header h2,.project-view .pool-dialog .dialog-header p{margin-bottom:0}
+.project-view .pool-dialog.confirm-dialog{padding-top:0}
+/* 整行按钮容纳点击区域，内部文字横向固定，宽表和时间轴滚到右侧仍能操作。 */
+.project-view .pool{--group-inset:26px}
+.project-view .pool .todo-table:has(.band) tr:not(.band)>:first-child{padding-left:var(--group-inset)}
+.project-view .timeline:has(.band) .task-column>:first-child{padding-left:calc(var(--group-inset) - 9px)}
+.project-view .pool .todo-table tbody tr.band{height:auto;background:white}
+.project-view .pool .todo-table tr.band>td:first-child{padding:0;text-align:left}
+.project-view .pool .todo-table tr.band~tr.band>td:first-child,.project-view .timeline .band~.band{padding-top:14px}
+.project-view .pool .band-toggle{display:flex;align-items:center;width:100%;height:44px;padding:0;border:0;border-radius:0;background:transparent;text-align:left;color:var(--ink)}
+.project-view .pool .band-toggle:focus-visible{outline-offset:-3px}
+.project-view .band-title{position:sticky;left:0;flex:none;display:flex;align-items:center;max-width:min(440px,45vw);gap:10px;--tag-pad:8px;padding:0 10px 0 calc(var(--group-inset) - var(--tag-pad));line-height:22px;background:#fff}
+.project-view .band-title svg{position:absolute;left:-1px;width:16px;height:16px;stroke-width:2.5;color:#617086}
+.project-view .band-toggle[aria-expanded=false] svg{transform:rotate(-90deg)}
+/* 组名文字对齐首列，标签随内容收窄，数量按最长标签对齐。 */
+.project-view .band-slot{display:flex;align-items:center;width:var(--name-width,max-content);min-width:0}
+.project-view .band-name{padding:3px var(--tag-pad);border-radius:12px;line-height:18px;background:color-mix(in srgb,var(--tint) 10%,white);color:color-mix(in srgb,var(--tint) min(70%,var(--ink-weight)),var(--ink));min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;font-weight:600}
+.project-view .band-count{min-width:30px;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.project-view .band-toggle:hover svg{color:var(--exe-brand-click)}
+.project-view .value-chip{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--tint) 10%,white);color:color-mix(in srgb,var(--tint) var(--ink-weight),var(--ink));font-size:12px;padding:4px 7px;line-height:16px;font-weight:500;border-radius:4px;vertical-align:middle;max-width:100%;min-width:0}
+.project-view .value-chip>span,.project-view #tool-group>span,.project-view .menu-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.project-view .value-chip>i{height:7px;width:7px;background:var(--tint);border-radius:50%;box-shadow:inset 0 0 0 1px #202a3a0d;flex:none}
+.project-view #tool-group>span{max-width:138px}
+.project-view svg.type-icon{width:15px;height:15px;color:#8191a6;flex:none}
+.project-view .pool-menu{width:220px;margin:0;max-height:min(320px,65vh);inset:auto}
+.project-view .pool-menu::backdrop{background:transparent}
+.project-view .query-menu .menu-name{flex:1}
+.project-view .pool-menu>button:first-child{margin-bottom:4px}
+.project-view .pool-menu .chosen,.project-view .pick-menu [aria-selected=true]{color:var(--exe-brand-click);background:var(--exe-brand-light)}
+.project-view .pool-menu .chosen svg,.project-view .pick-menu .check-slot{color:var(--exe-brand)}
+.project-view .pool-menu .direction{display:flex;position:sticky;bottom:-5px;gap:5px;border-top:1px solid var(--exe-divider);padding:6px 0 5px;background:white}
+.project-view .pool-menu .direction button{justify-content:center;padding:7px}
+.project-view .pool-dialog:has(~.pool-dialog[open]){visibility:hidden}
+.project-view .pool-dialog:has(~.pool-dialog[open])::backdrop{background:transparent}
+.project-view .pool-dialog .field-error{margin-top:6px}
+.project-view .pool-dialog .field .todo-checkbox,.project-view .pool-dialog .managed-group-row .todo-checkbox{height:18px;width:18px;padding:0;margin:0;box-shadow:none;border-radius:4px}
+.project-view .pool-dialog .todo-checkbox:disabled{opacity:.5}
+.project-view .pool-dialog .field .todo-checkbox:focus-visible,.project-view .managed-group-row .todo-checkbox:focus-visible{outline:3px solid var(--exe-brand-ring);outline-offset:2px}
+.project-view .pool-dialog .field .choice{cursor:pointer;max-width:100%;gap:7px}
+.project-view .pool-dialog .date-field-button{justify-content:flex-start}
+.project-view .pool-dialog .field-select-button .placeholder{color:#8b98ab}
+.project-view .pool-dialog .field select:disabled{appearance:none;background:#f7f9fc;color:#617086;opacity:1}
+.project-view .pool-dialog .pick-menu,.project-view .color-menu{margin:0;inset:auto;position:fixed}
+.project-view .pick-menu button{justify-content:flex-start;min-height:38px;padding:7px 10px}
+.project-view .pick-menu .check-slot{margin-left:auto;flex:none}
+/* 字段名、类型和操作共用固定起点。隐藏和排序只改变行的状态。 */
+.project-view [data-scene=field-manage] .manager-body{padding:0 24px 12px;scroll-padding-top:34px}
+.project-view .field-grip{display:grid;place-items:center;width:26px;height:32px;cursor:grab;touch-action:none;color:#98a5b8}
+.project-view .field-grip svg{width:16px;height:18px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+.project-view .field-grip:hover{color:#43536a}
+.project-view .field-grid[data-i]{transition:transform .13s ease-out}
+.project-view .pool-dialog .field-grid.drag-source{position:relative;z-index:1;transition:none;background:white;box-shadow:0 4px 14px #24375024,0 0 0 1px #e0e6ef;border-radius:6px}
+.project-view .drag-source .field-grip{cursor:grabbing;color:var(--ink)}
+.project-view .pool-dialog .field-grid{display:grid;grid-template-columns:26px 56px minmax(0,1fr) 102px 82px 56px;align-items:center;gap:6px;padding:0 4px;min-height:46px;border-radius:0}
+.project-view .field-grid+.field-grid{border-top:1px solid #f1f3f7}
+.project-view .field-grid>:is(:first-child,:nth-child(2)){justify-self:center}
+.project-view .pool-dialog .field-head{position:sticky;top:0;z-index:2;background:var(--surface);min-height:34px;font-size:12px;color:#617086;box-shadow:24px 0 var(--surface),-24px 0 var(--surface)}
+.project-view .field-head>:last-child{text-align:center}
+.project-view .pool-dialog .field-grid .managed-group-name{color:var(--ink)}
+.project-view .pool-dialog .field-grid .group-type{display:flex;align-items:center;gap:6px;color:#617086;font-size:12px}
+.project-view .pool-dialog .field-grid:has(input:not(:checked)) .managed-group-name{color:#8b98ab}
+.project-view .field-actions,.project-view .order-actions{display:flex;align-items:center;gap:6px}
+.project-view .order-actions{justify-content:center;gap:3px}
+.project-view .field-actions .managed-link{font-size:12px;padding:5px 0;color:var(--exe-brand-click)}
+.project-view .field-actions .danger{color:#68758a}
+.project-view .field-actions .managed-link:hover,.project-view .pool-dialog #addField:hover,.project-view .pool-dialog #moreOptions:hover{background:transparent;text-decoration:underline}
+.project-view .managed-group-row .icon-button svg,.project-view .color-trigger svg{width:16px;height:16px;stroke-width:2}
+.project-view .managed-group-row [data-cmd=up] svg{transform:rotate(180deg)}
+.project-view .order-actions button:hover:not(:disabled){color:#43536a;background:#edf1f7}
+.project-view .pool-dialog #addField,.project-view .pool-dialog #moreOptions{display:inline-flex;align-items:center;gap:5px;color:var(--exe-brand-click);font-size:12px}
+.project-view .pool-dialog #addField svg,.project-view .pool-dialog #moreOptions svg{width:14px;height:14px}
+.project-view .pool-dialog #moreOptions{margin-top:12px;padding:4px 0}
+.project-view .pool-dialog .dialog-footer .managed-link{min-width:auto}
+/* 名称与预览同排，调色板只在选择时打开。 */
+.project-view .pool-dialog .opt,.project-view .opt-head{display:grid;grid-template-columns:minmax(0,1fr) 112px 26px;gap:12px;align-items:center}
+.project-view .opt-head{margin-bottom:9px;color:#43536a;font-size:13px;font-weight:550}
+.project-view .opt+.opt{margin-top:10px}
+.project-view .opt .color-trigger{display:flex;justify-content:space-between;align-items:center;padding:0 6px 0 0;gap:3px;border:0;min-width:0;height:34px;color:#8191a6}
+.project-view .opt .color-trigger svg{flex:none}
+.project-view .opt .color-trigger:hover,.project-view .opt .color-trigger[aria-expanded=true]{background:var(--surface)}
+.project-view .pool-dialog .field .todo-checkbox:not(:checked){border-color:#a6b3c5}
+.project-view .opt .remove-option svg{width:15px;height:15px}
+.project-view .field-actions .danger:hover,.project-view .opt .remove-option:hover{color:var(--danger)}
+.project-view .opt .remove-option:hover{background:#fff0ee}
+.project-view .color-menu{width:242px;background:#fff;padding:13px;border-radius:8px;box-shadow:0 8px 30px #2437501a;border:1px solid #dfe6ef}
+.project-view .swatches{display:flex;align-items:center;justify-content:space-between}
+.project-view .swatches button{height:21px;width:21px;border-radius:50%;padding:0;display:grid;place-items:center;background:var(--tint);border:none;color:white}
+.project-view .swatches button:hover,.project-view .swatches button:focus-visible{outline:2px solid var(--tint);outline-offset:2px}
+.project-view .swatches button svg{width:14px;height:14px;stroke-width:2.5}
+.project-view .own-color{display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:12px;padding-top:10px;border-top:1px solid var(--exe-divider);font-weight:400;font-size:12px;color:#43536a}
+.project-view .own-color output{color:var(--muted);margin-left:auto;font-variant-numeric:tabular-nums}
+.project-view .own-color input{width:21px;height:21px;padding:0;border:0;cursor:pointer;background:transparent}
+.project-view .own-color input::-webkit-color-swatch-wrapper{padding:0}
+.project-view .own-color input::-webkit-color-swatch{border:1px solid #202a3a1a;border-radius:5px}
+.project-view .timeline{--day:clamp(28px,calc((100vw - 748px) / 16),48px);width:max-content;min-width:100%;font-variant-numeric:tabular-nums}
+.project-view .time-row{display:flex;height:56px;align-items:stretch}
+.project-view .task-column{position:sticky;left:0;z-index:2;width:300px;padding:0 9px;display:grid;grid-template-columns:minmax(0,1fr) 72px 54px;gap:6px;align-items:center;background:white;border-right:1px solid var(--border);border-bottom:1px solid #eef1f6}
+.project-view .task-column>div:first-child{min-width:0}
+.project-view .task-column .req-name{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.project-view .task-column .issue{color:var(--exe-brand-click)}
+.project-view .time-header{position:sticky;top:0;z-index:4;background:#fff;height:64px;font-size:13px;color:#617086}
+.project-view .month-label{position:sticky;left:309px;display:inline-block;font-size:13px;font-weight:500;line-height:24px;color:#243247}
+.project-view .time-row .grid-day{width:var(--day);flex:none;text-align:center;border-right:1px solid var(--exe-divider);border-bottom:1px solid var(--exe-divider);display:flex;flex-direction:column;justify-content:center;gap:2px;font-size:12px}
+.project-view .time-header .grid-day{height:40px}
+.project-view .grid-day small{font-size:11px;color:#8191a6}
+.project-view .grid-day.weekend{background:#f7f9fc}
+.project-view .grid-day.today{box-shadow:inset 1px 0 var(--exe-brand)}
+.project-view .time-header .grid-day.today,.project-view .time-header .grid-day.today small{background:var(--exe-brand-light);color:var(--exe-brand-click);font-weight:600}
+.project-view .track{display:flex;position:relative}
+.project-view .time-row:not(.time-header):hover,.project-view .time-row:not(.time-header):hover .task-column{background:#f9fbff}
+.project-view .task-bar{display:flex;align-items:center;justify-content:space-between;position:absolute;left:calc(var(--pos) * var(--day) + 2px);top:17px;width:calc(var(--days) * var(--day) - 4px);height:22px;border-radius:4px;background:#c4ebd9;border:1px solid #80c9a8;color:#388764;cursor:grab}
+.project-view .task-bar i{width:9px;height:100%;display:grid;place-items:center;cursor:ew-resize}
+.project-view .task-bar i:after{content:'';width:2px;height:10px;background:currentColor;border-radius:1px}
+.project-view .task-bar.future{background:var(--exe-brand-light);border-color:#a9dcc4;color:#519d7e}
+.project-view .task-bar.done{background:#dde9e3;border-color:#a7c3b3;color:#628a73}
+.project-view .task-bar.reviewing{background:#f9e8d5;border-color:#e5be91;color:#ad783f}
+.project-view .time-flag{position:absolute;left:calc((var(--pos) + .5) * var(--day) - 7px);width:14px;height:20px;top:18px;color:var(--exe-brand-click);cursor:ew-resize}
+.project-view .time-flag.end{transform:scaleX(-1)}
+.project-view .timeline .task-state{min-width:0}
+.project-view .timeline .task-column .issue{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.project-view .timeline .task-column .task-note{vertical-align:middle}
+.project-view .timeline .track[data-row]{touch-action:none;user-select:none}
+.project-view .timeline .track[data-mode=draw-range]{cursor:crosshair}
+.project-view .timeline .track .time-flag{pointer-events:all}
+.project-view .timeline .time-row.dragging .task-column,.project-view .timeline .time-row.dragging .track{background:#f7f9fc}
+.project-view .timeline .track .selected-day{background:var(--exe-brand-light)}
+.project-view .timeline .time-row.dragging .task-bar{cursor:grabbing}
+.project-view .timeline .ghost{position:absolute;top:17px;height:22px;border-radius:4px;background:#c4ebd9;border:1px dashed #519d7e;pointer-events:none}
+.project-view .timeline .drag-hint{position:absolute;top:-7px;z-index:1;pointer-events:none;border-radius:4px;font-size:11px;color:#fff;background:#26364c;padding:3px 7px;white-space:nowrap}
+.project-view .timeline .time-row.dragging{position:relative}
+.project-view .timeline .track i{touch-action:none}
+.project-view .timeline .track .ghost:before,.project-view .timeline .track .ghost:after{content:'';position:absolute;top:5px;width:2px;height:10px;background:#388764}
+.project-view .timeline .track .ghost:before{left:4px}
+.project-view .timeline .track .ghost:after{right:4px}
+.project-view .timeline .time-header .grid-day{cursor:default}
+.project-view .timeline .track .task-bar{user-select:none}
+.project-view .timeline .month-label{white-space:nowrap}
+.project-view .timeline .time-row.dragging .grid-day{border-color:#e0e6ef}
+.project-view .timeline .time-row.dragging .task-bar,.project-view .timeline .time-row.dragging .time-flag{visibility:hidden}
+.project-view .timeline .time-row.dragging .track .drag-hint{top:0;line-height:12px;padding:2px 7px}
+.project-view .timeline .time-row.dragging .task-column{z-index:3}
+.project-view .timeline .time-header .task-column{z-index:5}
+.project-view .timeline .track .ghost[data-kind=move-range]{cursor:grab}
+.project-view .timeline .track .ghost[data-kind=draw-range]{cursor:crosshair}
+.project-view .task-meta{display:flex;align-items:center;gap:5px;font-size:11px;color:#617086;overflow:auto;scrollbar-width:none}
+.project-view .task-meta .quiet-link,.project-view .task-meta .clip{flex:none}
+.project-view .task-meta .clip{max-width:60px}

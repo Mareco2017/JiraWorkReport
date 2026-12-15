@@ -54,6 +54,13 @@ function checkGroupName(state,name,id) {
 export class PersonalTodoService {
  constructor({store,today=()=>new Date().toLocaleDateString('sv-SE'),id=randomUUID,now=()=>new Date()}) {Object.assign(this,{store,today,id,now});}
  async call(command,payload={}) {
+  return this.execute(command,payload);
+ }
+ // 来源只由内部入口传递，页面提交的普通待办字段不含该编号。
+ async createFromRequirement(sourceId,fields) {
+  return this.execute('todoCreate',fields,sourceId);
+ }
+ async execute(command,payload,sourceId) {
   if(!todoCommands.includes(command))throw new Error('不支持的待办操作');
   const data=parseCommand(command,payload);
   if(command==='todoLoad')return {state:await this.store.loadPersonalTodos(),today:this.today()};
@@ -62,6 +69,11 @@ export class PersonalTodoService {
   const state=await this.store.updatePersonalTodos(state=>{
    const stamp=()=>this.now().toISOString();
    if(command==='todoCreate'){
+    // 与创建共用文件写入队列，两个分组同时加入仍返回同一条。
+    if(sourceId){
+     const saved=state.todos.find(t=>t.sourceRequirementId===sourceId);
+     if(saved){resultId=saved.id;return;}
+    }
     checkGroup(state,data.groupId);
     const {workLog,...fields}=data,time=stamp();
     resultId=this.id();
@@ -70,6 +82,7 @@ export class PersonalTodoService {
      todo.workLogs=[{id:this.id(),...workLog,state:'recorded',createdAt:time,updatedAt:time}];
     }
     if(todo.status==='已完成')todo.completedAt??=time;
+    if(sourceId)todo.sourceRequirementId=sourceId;
     state.todos.push(todo);return;
    }
    if(command==='todoGroupCreate'){

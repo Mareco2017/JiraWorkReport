@@ -1,10 +1,11 @@
+import {configureColumns} from '../columns.js';
 import {template} from './template.js';
 import {matchesQuery as matchTodo,countTodosByGroup,compareTodos,dayKey,monthCells} from './query.js';
 import {HOUR_CHOICES,HOURS_ERROR,hoursValid} from '../../worklogs.js';
 import {bindWorkDate,closeCalendar,workDateMarkup} from '../work-date.js';
 
 // 每次挂载拥有独立的查看状态，释放后异步保存回包不会操作宿主其他页面。
-export function mountTodo(root,{call,onCount=()=>{},getTypes=()=>[],getProject=()=>''}){
+export function mountTodo(root,{call,targetId,onCount=()=>{},getTypes=()=>[],getProject=()=>''}){
 root.classList.add('todo-product');root.innerHTML=template;
 let disposed=false;const controller=new AbortController();
 const statuses = ['待处理', '进行中', '已完成'];
@@ -14,14 +15,16 @@ let currentGroup = '';
 let view = 'list';
 let month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let collapsed = false;
+const personalWidths={};
 let query = {status: '', priority: '', dateMode: 'any', from: '', to: '', keyword: '', sort: 'created-desc'};
-// 只记住已生效的查询偏好；个人事项仍由主进程独立文件保存。
+// 列宽和已提交的筛选、分组偏好一起保存，不改写待办事项文件。
 const preferenceKey = 'jira-personal-todo-view-preferences';
 function restorePreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(preferenceKey));
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
     if (typeof saved.collapsed==='boolean') collapsed=saved.collapsed;
+    Object.assign(personalWidths,saved.widths);
     for (const [field, selectId] of Object.entries({status:'statusFilter',sort:'sortRule',priority:'priorityFilter',dateMode:'dateMode'})) {
       if ([...$('#'+selectId).options].some(option=>option.value===saved[field])) query[field]=saved[field];
     }
@@ -32,8 +35,8 @@ function restorePreferences() {
   } catch { /* 无法读取偏好时仍可使用默认查询，不影响事项文件。 */ }
 }
 function rememberPreferences() {
-  try { localStorage.setItem(preferenceKey,JSON.stringify({...Object.fromEntries(['status','sort','priority','dateMode','from','to'].map(field=>[field,query[field]])),collapsed})); }
-  catch { showToast('查看条件未能保存，下次进入可能恢复默认条件。'); }
+  try { localStorage.setItem(preferenceKey,JSON.stringify({...Object.fromEntries(['status','sort','priority','dateMode','from','to'].map(field=>[field,query[field]])),collapsed,widths:personalWidths})); }
+  catch { showToast('待办显示设置未能保存，下次进入可能恢复默认设置。'); }
 }
 restorePreferences();
 
@@ -384,6 +387,7 @@ function stateContent(title, text, iconName) {
 function renderContent() {
   $('.result-bar').hidden = view === 'calendar';
   const area = $('#contentArea');
+  const scrollLeft=area.scrollLeft;
   area.replaceChildren();
   area.setAttribute('aria-busy', String(scene === 'loading'));
   if (scene === 'loading') {
@@ -421,11 +425,23 @@ function renderContent() {
     return;
   }
   const table = element('table', 'todo-table');
-  const cols = element('colgroup');
-  ['col-title', 'col-state', 'col-due', 'col-priority'].forEach(name => cols.append(element('col', name)));
-  const head = element('thead'); const heading = element('tr');
-  ['待办事项', '状态', '截止日期', '优先级'].forEach(text => heading.append(element('th', '', text)));
-  head.append(heading);
+  // 表头为固定文案，用户输入的事项名、分组均通过 textContent 渲染。
+  const columns=[
+    ['title',0,148,'待办事项'],['group',88,52,'分组'],['status',76,60,'状态'],
+    ['due',92,70,'截止日期'],['priority',68,52,'优先级'],['subtasks',94,78,'子任务进度']
+  ];
+  const cols=element('colgroup');
+  columns.forEach(([,width])=>{
+    const col=element('col');
+    if(width)col.style.setProperty('--base-width',width+'px');
+    cols.append(col);
+  });
+ const columnLabels=columns.map(([,,min,name],i)=>{
+  const grip=`<span class="col-grip" role="separator" tabindex="0" aria-label="调整${name}列宽" aria-orientation="vertical" aria-valuemin="${min}"></span>`;
+  return `<th scope="col" style="z-index:${columns.length-i+1}"><span class="col-label" title="${name}">${name}</span>${grip}</th>`;
+ }).join('');
+  const head=element('thead');
+  head.innerHTML='<tr>'+columnLabels+'</tr>';
   const body = element('tbody');
   visible.forEach(todo => {
     const row = element('tr', todo.id === selectedId ? 'selected' : '');
@@ -443,23 +459,28 @@ function renderContent() {
       mark.checked = data.todos.find(item => item.id === todo.id).status === '已完成';
     });
     const content = element('div'); content.append(element('span', 'row-title', todo.title));
-    const subtitle = element('div', 'row-subtitle'); subtitle.append(element('span', '', groupName(todo.groupId)));
-    const logs = todo.workLogs || [];
-    const totalHours = logs.reduce((sum, entry) => sum + Number(entry.hours || 0), 0);
-    if (totalHours) subtitle.append(element('span', 'worklog-tag total', '总工时 ' + totalHours + ' h'));
-    if (todo.comments.length) { const count = element('span', 'comment-count'); count.append(icon('comment'), document.createTextNode(todo.comments.length)); subtitle.append(count); }
     const progress = subtaskProgress(todo);
-    if (progress) subtitle.append(element('span', 'status-badge subtask-progress' + (progress.done === progress.total ? ' done' : ''), progress.text));
-    content.append(subtitle); title.append(mark, content); titleCell.append(title);
+    const subtasks=element('td',progress?'todo-progress':'unset');
+    if (progress) {
+      const badge=element('span','status-badge subtask-progress'+(progress.done===progress.total?' done':''),progress.done+'/'+progress.total);
+      badge.title=progress.text;
+      badge.setAttribute('aria-label',progress.text);
+      subtasks.append(badge);
+    } else subtasks.textContent='—';
+    title.append(mark,content); titleCell.append(title);
+    const group=element('td','todo-group',groupName(todo.groupId));
+    group.title=group.textContent;
     const status = element('td'); status.append(element('span', 'status-badge ' + statusClass(todo.status), todo.status));
     const due = element('td', todo.dueDate ? 'date-cell' : 'unset', todo.dueDate ? dateLabel(todo.dueDate) : '未设置');
     const priority = element('td'); priority.append(element('span', todo.priority ? 'priority-label ' + ({高:'high',中:'medium',低:'low'}[todo.priority]) : 'unset', todo.priority || '未设置'));
-    row.append(titleCell, status, due, priority);
+    row.append(titleCell, group, status, due, priority, subtasks);
     row.addEventListener('click', () => openDrawer(todo.id));
     row.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDrawer(todo.id); } });
     body.append(row);
   });
   table.append(cols, head, body); area.append(table);
+  configureColumns(table,columns,personalWidths,rememberPreferences);
+  area.scrollLeft=scrollLeft;
 }
 
 function renderCalendar(visible) {
@@ -1239,7 +1260,14 @@ render();
 
 async function load(){
  scene='loading';render();
- try{const result=await call('todoLoad');if(disposed)return;data=result.state;scene='normal';render();}
+ try{const result=await call('todoLoad');if(disposed)return;data=result.state;scene='normal';render();
+  // 从项目按 ID 打开，不受清单过滤条件或同名项影响。
+  if(targetId){
+   if(data.todos.some(t=>t.id===targetId))openDrawer(targetId);
+   else showToast('该待办已删除');
+   targetId=null;
+  }
+ }
  catch(error){if(disposed)return;scene='read-error';render();showToast(error.message);}
 }
 load();

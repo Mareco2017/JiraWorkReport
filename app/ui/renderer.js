@@ -1,3 +1,4 @@
+import {mountProject} from './project/view.js';
 import {mountTodo} from './todo/view.js';
 import {templates} from './templates.js';
 import {typeMapping,monthlyTasks,requirementTasks,taskForType,isMonthlyType,validateRecord,isCompletedItem,matchingSubtasks,isIssueAssignee,HOUR_CHOICES,HOURS_ERROR,hoursValid} from '../worklogs.js';
@@ -8,7 +9,7 @@ import {bindWorkDate,closeCalendar,labelDay,workDateMarkup} from './work-date.js
 const $ = selector=>document.querySelector(selector);
 const main=$('#content');
 const defaultCommonTypes=['需求分析','需求分析评审','概要设计','规格撰写','4.0应用开发','日常综合'];
-let snapshot, page='todo', types=Object.keys(typeMapping), selectedType='需求分析', issueSelection=null, selectedSubtask=null, selectedTask='', taskEdited=false, selectedFile=null, noteRecords=[], step=1, activeBatch=null;
+let snapshot, page=$('.nav-item.active').dataset.page, types=Object.keys(typeMapping), selectedType='需求分析', issueSelection=null, selectedSubtask=null, selectedTask='', taskEdited=false, selectedFile=null, noteRecords=[], step=1, activeBatch=null;
 const escapeText=value=>String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 // 日填报重绘不会重复查询同一父单；切页时刷新经办人和连接状态。
 const dailyOwnedSubtasks=new Map();
@@ -16,7 +17,7 @@ const hoursButtonsHtml=()=>HOUR_CHOICES.map(value=>'<button type="button" class=
 const completedDay=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleDateString('sv-SE');};
 let toastTimer;
 const pageViews = new Map();
-let disposeTodo;
+let disposeWorkspace;
 let paintDailyDate;
 const submissionBatches = new Map();
 const releasedBatches = new Set();
@@ -104,34 +105,44 @@ const loadOwnSubtasks=parent=>call('listOwnSubtasks',{parent});
 const wrongSubtaskOwner='该子任务的经办人不是当前账号，请更换编号，或清空编号后自动匹配。';
 const reportIssueError=error=>toast(error.message);
 // 连接行与状态点常驻；刷新业务快照时仅更新真正改变的文字和状态。
-function updateConnection(row,label,configured){
- if(row.lastChild.nodeValue!==label)row.lastChild.nodeValue=label;
- const className='status-value '+(configured?'status-good':'status-idle');
- if(row.className!==className)row.className=className;
-}
 async function refresh(){
  snapshot=await call('initialize');
  const liveTypes=snapshot.config.jira?.typeNames;
  types=Array.isArray(liveTypes)?Object.keys(typeMapping).filter(name=>liveTypes.includes(name)):Object.keys(typeMapping);
  for(const batch of snapshot.state.batches || [])rememberBatch(batch);
- const rows=document.querySelectorAll('.status-value');
- updateConnection(rows[0],snapshot.config.jira?snapshot.config.jira.username:'未配置',Boolean(snapshot.config.jira));
- updateConnection(rows[1],snapshot.config.agent?snapshot.config.agent.engine:'未配置',Boolean(snapshot.config.agent));
  const dailyNav=$('[data-page=daily]');
  let draftBadge=dailyNav.querySelector('.badge');
  if(!draftBadge){draftBadge=document.createElement('span');draftBadge.className='badge';dailyNav.append(draftBadge);}
  const dailyCount=snapshot.state.drafts.filter(row=>row.source!=='批量填报').length;
  if(draftBadge.hidden!==!dailyCount)draftBadge.hidden=!dailyCount;
  if(draftBadge.textContent!==String(dailyCount))draftBadge.textContent=dailyCount;
- const todayRows=(snapshot.state.drafts || []).filter(row=>row.day===snapshot.today);
- const todayText=todayRows.length+' 条 · '+todayRows.reduce((sum,row)=>sum+Number(row.hours||0),0)+' h';
- if(rows[2].textContent!==todayText)rows[2].textContent=todayText;
+
 }
 const safe = action=>async event=>{try{await action(event);}catch(error){toast(error.message);}};
-document.querySelectorAll('[data-page]').forEach(button=>button.onclick=safe(()=>navigate(button.dataset.page)));
-async function navigate(next){
+// 在挂载首页之前恢复菜单宽度，列表第一次布局即可使用实际可用空间。
+const sidebarToggle=$('#sidebarToggle');
+const sidebarKey='pm-sidebar-compact';
+function showSidebarMode(compact){
+ $('.shell').classList.toggle('compact',compact);
+ sidebarToggle.setAttribute('aria-expanded',String(!compact));
+ sidebarToggle.title=compact?'展开菜单':'收起菜单';
+ sidebarToggle.setAttribute('aria-label',sidebarToggle.title);
+}
+showSidebarMode(localStorage.getItem(sidebarKey)==='true');
+sidebarToggle.onclick=()=>{
+ const compact=!$('.shell').classList.contains('compact');
+ showSidebarMode(compact);
+ localStorage.setItem(sidebarKey,String(compact));
+};
+document.querySelectorAll('[data-page]').forEach(button=>{
+ const label=button.querySelector('.nav-text').textContent;
+ button.title=label;
+ button.setAttribute('aria-label',label);
+ button.onclick=safe(()=>navigate(button.dataset.page));
+});
+async function navigate(next,targetId){
  if(next===page&&main.children.length)return;
- disposeTodo?.();disposeTodo=null;
+ disposeWorkspace?.();disposeWorkspace=null;
  main.classList.remove('todo-host');
  closeBatchPopup();
  if(['daily','batch'].includes(page) && main.children.length){
@@ -143,16 +154,19 @@ async function navigate(next){
  page=next;
  if(page==='daily')dailyOwnedSubtasks.clear();
  // 待办不依赖initialize；原工时快照和缓存继续归原页面管理。
- if(page==='todo'){
+ if(page==='todo'||page==='project'){
   document.querySelectorAll('[data-page]').forEach(button=>button.classList.toggle('active',button.dataset.page===page));
   $('#pageStyle').disabled=true;$('#historyStyle').disabled=true;
   main.classList.add('todo-host');
-  disposeTodo=mountTodo(main,{call,onCount:(count,{loading=false}={})=>{
+  const onCount=(count,{loading=false}={})=>{
    if(loading)return;
    const badge=$('#todoNavCount'),text=count===null?'—':String(count);
-   if(badge.hidden)badge.hidden=false;
+   if(badge.hidden!==(count===0))badge.hidden=count===0;
    if(badge.textContent!==text)badge.textContent=text;
-  },getTypes:()=>types,getProject:()=>snapshot?.config?.jira?.projectKey||''});
+  };
+  disposeWorkspace=page==='project'
+   ?mountProject(main,{call,onCount,showTodo:id=>navigate('todo',id)})
+   :mountTodo(main,{call,targetId,onCount,getTypes:()=>types,getProject:()=>snapshot?.config?.jira?.projectKey||''});
   return;
  }
  await refresh();
@@ -1100,10 +1114,10 @@ async function settings(){
  repairJiraConnection=false;
 }
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelector('.record-editor[open]'))document.querySelector('.hours-popover')?.remove();});
-navigate('todo').catch(error=>{main.innerHTML='<header class="topbar"><h1>JIRA工时填报</h1></header><p>'+escapeText(error.message)+'</p><button id="retryLoad">重新打开</button>';$('#retryLoad').onclick=()=>location.reload();});
+navigate(page).catch(error=>{main.innerHTML='<header class="topbar"><h1>PM工作台</h1></header><p>'+escapeText(error.message)+'</p><button id="retryLoad">重新打开</button>';$('#retryLoad').onclick=()=>location.reload();});
 
-// 启动直接展示待办；宿主连接摘要仍读取既有本机配置，不阻塞待办入口。
-refresh().catch(()=>{document.querySelectorAll('.status-value').forEach((row,index)=>{if(index<2)updateConnection(row,'暂不可用',false);});});
+// 工时配置读取失败不阻塞本机工作区。
+refresh().catch(()=>{});
 
 window.addEventListener('keydown',event=>{if(event.key==='Escape')closeBatchPopup();});
 document.addEventListener('pointerdown',event=>{if(batchPopup&&!batchPopup.contains(event.target)&&!batchPopupAnchor?.contains(event.target))closeBatchPopup();});

@@ -1,3 +1,5 @@
+import {projectCommands,saveProject,openLink} from './projects.js';
+import {projectLoad,joinTodo} from './project-todos.js';
 import {selectMonth} from './worklogs.js';
 import {PersonalTodoService,todoCommands} from './todos.js';
 import {BatchImportService,todoEntryRecordId} from './batch-import.js';
@@ -118,16 +120,24 @@ export class WorkbenchService {
     });
   }
   async call(command, data = {}) {
+    if(projectCommands.includes(command)){
+      if(command==='projectLoad')return projectLoad(this.store,this.todoStore(),data);
+      if(command==='requirementAddTodo')return joinTodo(this.store,this.todoStore(),data);
+      if(command==='requirementOpenLink')return openLink(this.store,data,this.openExternal);
+      return saveProject(this.store,command,data);
+    }
     const commands = new Set([...todoCommands,'initialize','saveDraft','deleteDraft','deleteRecord','updateRecord','saveCommonTypes','searchIssues','getIssue','listOwnSubtasks','listTypes','searchMonthly','findMonthly','testJira','saveJira','listDocuments','readDocument','parseImport','importTodos','chooseNotes','chooseExecutable','testAgent','saveAgent','suggest','bindMonth','startSubmission','getBatch','retry','returnToDrafts','openIssue','syncTodoDrafts']);
     if (!commands.has(command)) throw new Error('不支持的工作台操作');
-    // 待办工时的改删需要同时触及当前工作区草稿或远端工时，因此走服务层而不是纯待办服务。
-    if(command==='todoUpdateWorkLog'||command==='todoDeleteWorkLog') return this.changeWorkLog(command,data);
-    if(command==='syncTodoDrafts') return this.syncTodoDrafts();
-    // Personal data stays available before any JIRA configuration or account scope is consulted.
-    if(todoCommands.includes(command)) {
-      this.personalTodos ||= new PersonalTodoService({store:this.store,today:this.today,id:this.todoId,now:this.todoNow});
-      return this.personalTodos.call(command,data);
+    if(todoCommands.includes(command)){
+      const result=await (['todoUpdateWorkLog','todoDeleteWorkLog'].includes(command)
+        ?this.changeWorkLog(command,data):this.todoStore().call(command,data));
+      // 含已登记工时的返回路径也在这里裁剪，保留磁盘上的内部来源。
+      const {groups,todos,groupOrderManual}=result.state;
+      const state={groups,todos:todos.map(({sourceRequirementId,...item})=>item)};
+      if(groupOrderManual!==undefined)state.groupOrderManual=groupOrderManual;
+      return {...result,state};
     }
+    if(command==='syncTodoDrafts')return this.syncTodoDrafts();
     const config = await this.store.loadConfig();
     // Earlier UI drafts saved a misspelled engine label. Normalize at the configuration boundary, retaining credential references.
     for (const setting of [config.agent, ...(config.modelServices || [])]) {

@@ -111,6 +111,7 @@ export function validateTodoState(value) {
  for(const todo of state.todos){
   todoObject(todo,'todos');unique(items,todo.id,'id');
   for(const field of ['title','description','dueDate','priority','groupId'])if(!Object.hasOwn(todo,field))throw todoValidation('本机待办缺少字段',field);
+  if(todo.sourceRequirementId!==undefined)todoText(todo.sourceRequirementId,'sourceRequirementId',{required:true,trim:true});
   todoFields(todo,{create:true});todoChoice(todo.status,todoStatuses,'status');time(todo.createdAt);time(todo.updatedAt);
   if(todo.groupId&&!groups.has(todo.groupId))throw todoValidation('本机待办分组不存在','groupId');
   // 旧记录没有子任务字段时按空数组读取；存在但格式不正确仍按文件损坏处理。

@@ -594,3 +594,31 @@
 .todo-product .completion-confirm .confirm-body { padding-top:12px; }
 
 /* 评论以标题下 8px 为基准；子任务/工时记录空状态再增加 4px，总间距 12px。 */
+
+/* 仅调整个人待办清单，日历和详情抽屉复用原有布局。 */
+.todo-product #contentArea .todo-table{min-width:566px}
+.todo-product #contentArea col{width:var(--base-width,auto)}
+.todo-product #contentArea th{position:sticky;top:0;background:white;white-space:nowrap}
+.todo-product #contentArea .todo-table :is(th,td){padding-left:6px;padding-right:6px}
+.todo-product #contentArea .todo-table :is(th,td):first-child{padding-left:9px}
+.todo-product #contentArea .todo-table tbody tr{height:56px}
+.todo-product #contentArea .todo-table td:not(:first-child){white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.todo-product #contentArea .todo-table .todo-group{color:#617086;font-variant-numeric:tabular-nums}
+.todo-product #contentArea .title-cell>div{min-width:0}
+@media(max-width:1100px){
+ .todo-product #contentArea .todo-table{min-width:490px}
+ .todo-product #contentArea col:nth-child(2){width:68px}
+ .todo-product #contentArea col:nth-child(3){width:64px}
+ .todo-product #contentArea col:nth-child(4){width:74px}
+ .todo-product #contentArea col:nth-child(5){width:56px}
+ .todo-product #contentArea col:nth-child(6){width:80px}
+}
+
+.todo-product #contentArea .col-grip{position:absolute;top:0;right:-5px;width:10px;height:100%;z-index:1;cursor:col-resize;touch-action:none;display:grid;place-items:center;user-select:none}
+/* 最后一列的把手留在表内，避免自身撑出横向滚动条。 */
+.todo-product #contentArea th:last-child .col-grip{right:0}
+/* 透明命中区始终留在分界处，拖动时由指针捕获保留当前调节条。 */
+.todo-product .col-grip::before{content:'';width:1px;height:12px;background:#a6b0bf;opacity:0}
+.todo-product #contentArea .col-grip:focus-visible{outline-color:var(--muted)}
+.todo-product #contentArea th:hover .col-grip::before,
+.todo-product #contentArea .col-grip:is(:focus-visible,.moving)::before{opacity:1}

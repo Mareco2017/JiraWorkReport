@@ -1,17 +1,18 @@
 # 项目文档索引
 
-本仓库提供 JIRA 工时填报桌面应用的源码、测试和打包脚本。
+本仓库提供 PM工作台（原 JIRA 工时填报）的源码、测试和打包脚本。
 
 ## 使用与开发
 
 - [项目说明与运行命令](../README.md)
 - [应用入口](../app/main.js)：创建桌面窗口、连接本地存储与业务服务。
 - [个人待办业务](../app/todos.js)：管理本机待办、子任务、分组、状态和评论，独立于 JIRA 工作区。
-- [个人待办界面](../app/ui/todo/view.js)：提供列表、日历、抽屉、子任务进度和本机查询偏好记忆，应用默认进入此页。
+- [项目管理](../app/ui/project/view.js) 是默认首页，支持需求列表、字段管理、甘特排期和加入个人待办。
+- [个人待办界面](../app/ui/todo/view.js) 提供列表、日历、抽屉、子任务进度和本机查询偏好记忆。
 - [工作日期选择](../app/ui/work-date.js)：日填报与待办工时共用弹出日历和今天、昨天快捷键；编辑已填记录也使用同一日历。
 - [工单输入控件](../app/ui/issue-input.js)：日填报与批量共用的工单输入框，负责清空按钮、候选列表、回车/方向键选择与关闭入口；页面只注入查询、选中回调与挂载差异。
 - [个人待办测试](../tests/todos.test.js)：验证独立保存、完整业务操作及失败恢复；[真实界面测试](../tests/todo-ui.test.js)验证保存与跨进程重开。
-- [工作台共享侧栏](../app/ui/sidebar.css)：五个菜单统一沿用工时填报样式；[侧栏真实界面回归](../tests/sidebar-ui.test.js)验证菜单切换、原节点保持和连接摘要增量更新。
+- [工作台共享侧栏](../app/ui/sidebar.css) 支持收起为图标栏。[侧栏界面测试](../tests/sidebar-ui.test.js)覆盖菜单切换。
 - [工作台业务入口](../app/service.js)：处理连接、草稿、月度工单绑定和提交动作。
 - [JIRA 与 Tempo 接口](../app/jira.js)：封装工单和工时读写。
 - [提交协调](../app/submission.js)：处理逐条提交、结果核对、失败重试和历史记录。
@@ -30,6 +31,7 @@
 
 ## 版本发布
 
+- [v0.4.0](https://github.com/Mareco2017/JiraWorkReport/releases/tag/v0.4.0) 更名为 PM工作台，新增项目管理、甘特排期和自定义字段，支持记忆主菜单状态和列表列宽。
 - [v0.3.1](https://github.com/Mareco2017/JiraWorkReport/releases/tag/v0.3.1) 修复月度工单自动创建与绑定、本人子任务匹配、失败后重试和提交成功后的返回页面。提供 Apple 芯片 Mac、Intel Mac、Windows x64 安装包及 SHA-256 校验文件。
 - [v0.3.0](https://github.com/Mareco2017/JiraWorkReport/releases/tag/v0.3.0)：个人待办支持清单式子任务、列表进度和添加弹窗；完成待办不再打开工时弹窗，有未完成子任务时确认后父子全部完成；分组数量联动右侧筛选；完成按钮/空状态/标题与评论样式对齐。提供 Apple 芯片 Mac、Intel Mac、Windows x64 的 ZIP 及 SHA-256 校验文件。
 - [v0.2.1](https://github.com/Mareco2017/JiraWorkReport/releases/tag/v0.2.1)：修复自动创建子任务时传入不可设置的「报告人」导致的字段错误；提供 Apple 芯片 Mac、Intel Mac、Windows x64 的 ZIP 及 SHA-256 校验文件。

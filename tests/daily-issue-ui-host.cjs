@@ -69,7 +69,7 @@ app.whenReady().then(async()=>{
  const freshDaily=async()=>{
   if(!loaded){loaded=true;await window.loadFile(path.resolve('app/ui/index.html'));}
   else{const done=new Promise(resolve=>window.webContents.once('did-finish-load',resolve));window.webContents.reload();await done;}
-  await wait("Boolean(document.querySelector('[data-page=todo].active'))");
+  await wait("Boolean(document.querySelector('[data-page=project].active'))");
   await run("document.querySelector('[data-page=daily]').click()");
   await wait("Boolean(document.querySelector('#issue'))");
   await run("window.__pageErrors=[];window.addEventListener('error',event=>window.__pageErrors.push(String(event.message)))");

@@ -24,12 +24,13 @@ app.whenReady().then(async()=>{
   ],todos:[]}));
  }
  await window.loadFile(path.resolve('app/ui/index.html'));
- await wait("Boolean(document.querySelector('[data-page=todo].active'))");
+ await wait("Boolean(document.querySelector('[data-page=project].active'))");
+ await run("document.querySelector('[data-page=todo]').click()");
  if(phase==='create'){
   await wait("document.querySelectorAll('#groupNav .group-name').length===5");
   assert.deepEqual(await run("[...document.querySelectorAll('#groupNav .group-name')].map(n=>n.textContent)"),['全部','最新分组','次新分组','老分组A','老分组B'],'默认按创建时间倒序，老分组保持原顺序');
  }
- assert.equal(await run("document.querySelector('[data-page=todo]').classList.contains('active')"),true,'启动默认进入个人待办');
+ assert.equal(await run("document.querySelector('[data-page=todo]').classList.contains('active')"),true,'从项目管理进入个人待办');
  await wait("Boolean(document.querySelector('#newTodo')) && !document.querySelector('#newTodo').disabled");
  if(phase==='create'){
   const dateStyles=selector=>run(`(()=>{
@@ -39,7 +40,7 @@ app.whenReady().then(async()=>{
     return [s.height,s.padding,s.border,s.borderRadius,s.backgroundColor,s.color,s.fontSize,s.fontWeight,s.lineHeight,s.alignItems,s.gap];
    });
   })()`);
-  assert.deepEqual(await run("[...document.querySelectorAll('nav [data-page]')].map(n=>n.dataset.page)"),['todo','daily','batch','history','settings']);
+  assert.deepEqual(await run("[...document.querySelectorAll('nav [data-page]')].map(n=>n.dataset.page)"),['project','todo','daily','batch','history','settings']);
   await run("document.querySelector('[data-page=daily]').click()");
   await wait("Boolean(document.querySelector('#taskNote'))");
   const dailyDate=await dateStyles('#dailyWorkDate');
@@ -77,7 +78,7 @@ app.whenReady().then(async()=>{
   assert.equal(await run("document.querySelector('.subtask-count').textContent"),'已完成 0/3');
   await run("document.querySelectorAll('.subtask-checkbox')[0].click()");
   await wait("document.querySelector('.subtask-count').textContent==='已完成 1/3'");
-  assert.equal(await run("document.querySelector('.todo-table tbody tr .subtask-progress').textContent"),'已完成 1/3');
+  assert.equal(await run("document.querySelector('.todo-table tbody tr .subtask-progress').textContent"),'1/3');
   await run("document.querySelectorAll('.subtask-actions button')[2].click()");
   await wait("Boolean(document.querySelector('.subtask-edit input'))");
   await run("document.querySelector('.subtask-edit input').value='汇总遗留问题（更新）';document.querySelector('.subtask-edit button').click()");
@@ -130,7 +131,7 @@ app.whenReady().then(async()=>{
   assert.equal(await run("Boolean(document.querySelector('.completion-confirm[open]'))"),false);
   assert.equal(await run("document.querySelector('.subtask-count').textContent"),'已完成 2/2','确认完成应完成所有子任务');
   assert.equal(await run("document.querySelectorAll('.subtask-item').length"),2);
-  assert.equal(await run("document.querySelector('.todo-table tbody tr .subtask-progress').textContent"),'已完成 2/2');
+  assert.equal(await run("document.querySelector('.todo-table tbody tr .subtask-progress').textContent"),'2/2');
   assert.equal(await run("document.querySelectorAll('.worklog-item').length"),1,'完成不应自动新增工时');
 
   // 状态下拉：先重开并取消一条子任务，制造未完成；取消确认保留进行中。
@@ -230,9 +231,20 @@ app.whenReady().then(async()=>{
   await wait("document.querySelector('#todoEditor').hidden");
   await wait("document.querySelector('.todo-table').textContent.includes('真实保存与重开')");
  const pendingRow=await run("[...document.querySelectorAll('.todo-table tbody tr')].find(tr=>tr.textContent.includes('真实保存与重开')).textContent");
- assert.match(pendingRow,/总工时 0\.25 h/,'列表应展示总工时');
- assert.doesNotMatch(pendingRow,/未登记|已登记/,'列表只显示总工时，登记状态留在详情');
- await run("document.querySelector('#closeDrawer').click();document.querySelector('#statusFilter').value='已完成';document.querySelector('#statusFilter').dispatchEvent(new Event('change'));document.querySelector('#sortRule').value='due-asc';document.querySelector('#sortRule').dispatchEvent(new Event('change'));document.querySelector('#filterTrigger').click();document.querySelector('#priorityFilter').value='unset';document.querySelector('#dateMode').value='undated';document.querySelector('#filterForm').requestSubmit();document.querySelector('#collapseGroups').click();document.querySelector('[data-page=daily]').click()");
+ assert.deepEqual(await run("[...document.querySelectorAll('.todo-table th')].map(th=>th.textContent)"),['待办事项','分组','状态','截止日期','优先级','子任务进度']);
+ assert.equal(await run("[...document.querySelectorAll('.todo-table tbody tr')].every(tr=>tr.cells.length===6)"),true);
+ assert.doesNotMatch(pendingRow,/0\.25 h|未登记|已登记|真实评论/,'工时和评论保留在详情中');
+ // 通过真实键盘入口调宽，随后还会保存筛选与分组偏好，确保它们互不覆盖。
+ await run("document.querySelector('#closeDrawer').click()");
+ const widths=()=>run("[...document.querySelectorAll('#contentArea th')].map(h=>h.offsetWidth)");
+ const expected=await widths();
+ for(const i of [0,2,5]){
+  await run(`document.querySelectorAll('#contentArea .col-grip')[${i}].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))`);
+  expected[i]+=8;
+ }
+ assert.deepEqual(await widths(),expected);
+ await fs.writeFile(path.join(directory,'expected-widths.json'),JSON.stringify(expected));
+ await run("document.querySelector('#statusFilter').value='已完成';document.querySelector('#statusFilter').dispatchEvent(new Event('change'));document.querySelector('#sortRule').value='due-asc';document.querySelector('#sortRule').dispatchEvent(new Event('change'));document.querySelector('#filterTrigger').click();document.querySelector('#priorityFilter').value='unset';document.querySelector('#dateMode').value='undated';document.querySelector('#filterForm').requestSubmit();document.querySelector('#collapseGroups').click();document.querySelector('[data-page=daily]').click()");
   await wait("Boolean(document.querySelector('#issue'))");
   await run("document.querySelector('[data-page=todo]').click()");
   await wait("Boolean(document.querySelector('#newTodo')) && !document.querySelector('#newTodo').disabled");
@@ -240,6 +252,9 @@ app.whenReady().then(async()=>{
   await wait("document.querySelector('.todo-table').textContent.includes('真实保存与重开')");
  }
  assert.equal(await run("document.querySelector('#groupSidebar').hidden"),true,'分组栏收起状态应跨页面和重启恢复');
+ await wait("document.querySelectorAll('#contentArea th').length===6");
+ assert.deepEqual(await run("[...document.querySelectorAll('#contentArea th')].map(h=>h.offsetWidth)"),
+  JSON.parse(await fs.readFile(path.join(directory,'expected-widths.json'),'utf8')),'切页、收起分组和重启后六列宽度不变');
  assert.equal(await run("document.querySelector('#clearConditions')===null"),true,'设置查询后列表上方不应出现清除条件按钮');
  assert.deepEqual(await run("[document.querySelector('#statusFilter').value,document.querySelector('#sortRule').value]"),['已完成','due-asc']);
  await run("document.querySelector('#filterTrigger').click()");

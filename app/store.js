@@ -1,3 +1,4 @@
+import {validateProjects} from './project-fields.js';
 import {validateTodoState} from './todo-data.js';
 import {mkdir, readFile, writeFile, rename, rm} from 'node:fs/promises';
 import {join, resolve, dirname} from 'node:path';
@@ -95,6 +96,23 @@ export class Store {
     });
   }
 
+  async loadProjects() {
+    const file=join(this.root,'projects.json');
+    await (pendingWrites.get(file)||Promise.resolve()).catch(()=>{});
+    return readProjects(file);
+  }
+
+  // 两份本地数据各用自己的队列，修改项目不会改写个人待办。
+  async updateProjects(change) {
+    const file=join(this.root,'projects.json');
+    return serialize(file,async()=>{
+      const data=await readProjects(file);
+      await change(data);
+      await replaceJson(file,data,false);
+      return data;
+    });
+  }
+
   async loadPersonalTodos() {
     const file=join(this.root,'personal-todos.json');
     await (pendingWrites.get(file)||Promise.resolve()).catch(()=>{});
@@ -126,5 +144,14 @@ export class Store {
       await replaceJson(file,config,Boolean(current.recovery));
       return config;
     });
+  }
+}
+
+async function readProjects(file){
+  try{
+    return validateProjects(JSON.parse(await readFile(file,'utf8')));
+  }catch(e){
+    if(e.code==='ENOENT')return {projects:[]};
+    throw Object.assign(new Error('无法读取本机项目，请检查文件或恢复备份后重试'),{code:'PROJECT_READ_FAILED'});
   }
 }

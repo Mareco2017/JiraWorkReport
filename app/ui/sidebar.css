@@ -6,23 +6,28 @@ body > .shell > .sidebar {
  font:14px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
 }
 .sidebar .brand {display:flex;align-items:center;gap:9px;padding:0 5px 31px;font-size:15px;font-weight:650;line-height:normal;white-space:nowrap;}
-.sidebar .brand-mark {width:32px;height:32px;border-radius:9px;background:var(--exe-brand);color:white;display:grid;place-items:center;}
-.sidebar .brand-mark svg {width:20px;height:20px;}
+.sidebar .brand-mark {width:32px;height:32px;border-radius:9px;background:#fff;display:block;}
 .sidebar .nav-label {font-size:11px;letter-spacing:1px;color:#8993a3;margin:0 12px 9px;}
 .sidebar .nav-item {height:42px;width:100%;padding:0 12px;border:0;background:transparent;display:flex;align-items:center;gap:9px;color:#647084;text-align:left;font-size:13px;font-weight:400;line-height:normal;}
 .sidebar .nav-item.active {background:var(--exe-brand-light);color:var(--exe-brand);font-weight:600;}
 .sidebar .nav-item:focus-visible {outline:3px solid var(--exe-brand-ring);outline-offset:2px;}
 .sidebar .nav-group {margin-top:30px;}
-.sidebar .sidebar-bottom {margin-top:auto;}
-.sidebar .statusbox {border:0;border-radius:6px;background:#edf1f7;padding:6px 10px;}
-.sidebar .status-row {display:flex;justify-content:space-between;align-items:normal;gap:8px;padding:5px 0;border:0;font-size:11px;line-height:1.4;}
-.sidebar .status-key {color:#6d7b91;}
-.sidebar .status-value {display:inline-flex;align-items:center;gap:6px;color:var(--exe-brand-click);}
-.sidebar .status-value i {width:5px;height:5px;border-radius:50%;background:currentColor;}
-.sidebar .status-good {color:#2b6853;}
-.sidebar .status-idle {color:#9aa5b5;}
 @media(max-width:1100px) {
  body > .shell > .sidebar {padding-left:14px;padding-right:14px;}
  .sidebar .brand {font-size:14px;gap:7px;padding-right:0;}
  .sidebar .nav-item {padding-right:8px;}
 }
+
+/* 保留同一组导航按钮，折叠时将开关放在标志下方。 */
+.sidebar #sidebarToggle{margin-left:auto;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;color:#68758a;border-radius:6px}
+.sidebar #sidebarToggle:hover{background:#e9edf3;color:var(--ink)}
+.sidebar #sidebarToggle:focus-visible{outline:3px solid var(--exe-brand-ring)}
+.sidebar #sidebarToggle svg{width:18px;height:18px}
+body > .shell.compact{grid-template-columns:68px minmax(0,1fr)}
+body > .shell.compact > .sidebar{padding-inline:12px}
+.compact .sidebar .brand{flex-direction:column;gap:9px;padding:0 0 14px}
+.compact .sidebar #sidebarToggle{margin:0}
+.compact .sidebar #sidebarToggle svg{transform:scaleX(-1)}
+.compact .sidebar :is(.brand span,.nav-text,.nav-label,.badge){display:none}
+.compact .sidebar .nav-item{justify-content:center;padding:0}
+.compact .sidebar .nav-group{margin-top:23px}
