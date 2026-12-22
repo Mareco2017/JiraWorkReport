@@ -23,6 +23,20 @@ const submissionBatches = new Map();
 const releasedBatches = new Set();
 let drawerDesiredOpen = false;
 let repairJiraConnection = false;
+let activeSettingsController = null;
+const SETTINGS_CONFIG_ERROR_CODES = new Set([
+ 'AI_UNCONFIGURED',
+ 'AI_CONTEXT_EXCEEDED',
+ 'MODEL_CONFIGURATION',
+ 'MODEL_KEY_MISSING',
+ 'MODEL_AUTH_FAILED',
+ 'MODEL_ENDPOINT_FAILED',
+ 'MODEL_UNAVAILABLE',
+ 'MODEL_RATE_LIMITED',
+ 'MODEL_TLS_FAILED',
+ 'MODEL_NETWORK_FAILED',
+ 'MODEL_TIMEOUT'
+]);
 let importKind='todo', importSource=null, filePreview=null, pasteResult=null, importBusy=false, previewFailed=false;
 // 待办工时是第三个来源；选择、默认值和上次结果只在批量页生命周期内保留。
 let todoResult=null, todoList=[], todoSelection=new Set(), todoLoaded=false, returnedFailedIds=new Set();
@@ -141,9 +155,17 @@ document.querySelectorAll('[data-page]').forEach(button=>{
  button.onclick=safe(()=>navigate(button.dataset.page));
 });
 async function navigate(next,targetId){
- if(next===page&&main.children.length)return;
+ const settingsOptions=next==='settings'&&targetId&&typeof targetId==='object'?targetId:null;
+ if(next===page&&main.children.length){
+  if(next==='settings'&&settingsOptions&&activeSettingsController){
+   repairJiraConnection=false;
+   activeSettingsController.switchView(settingsOptions);
+  }
+  return;
+ }
  disposeWorkspace?.();disposeWorkspace=null;
- main.classList.remove('todo-host');
+ activeSettingsController=null;
+ main.classList.remove('todo-host','settings-host','settings-product');
  closeBatchPopup();
  if(['daily','batch'].includes(page) && main.children.length){
   const view=document.createDocumentFragment();
@@ -186,7 +208,7 @@ async function navigate(next,targetId){
  if(page==='daily')daily();
  if(page==='batch')await batch();
  if(page==='history')history();
- if(page==='settings')await settings();
+ if(page==='settings')await settings(settingsOptions||{});
 }
 
 function hourOptions(input,onValue){
@@ -413,11 +435,11 @@ function clearReadFeedback(){
  batch$('#readError').hidden=true;batch$('#readError').textContent='';batch$('#readError').classList.remove('no-result');
  batch$('#pasteInput').removeAttribute('aria-invalid');
 }
-function importFeedback(message,{settings=false,empty=false,batchId=null}={}){
+function importFeedback(message,{settings=false,settingsLabel='',empty=false,batchId=null}={}){
  const box=batch$('#readError');box.hidden=false;box.classList.toggle('no-result',empty);box.innerHTML='<span>'+escapeText(message)+'</span>';
  // 全登记结果没有可编辑行，只通过主进程给出的确切批次提供当前可见的恢复入口。
  if(batchId){const button=document.createElement('button');button.className='quiet-link';button.textContent='查看本次提交';button.dataset.reopenBatch=batchId;button.onclick=safe(async()=>{const batch=await call('getBatch',{id:batchId});activeBatch=batch.id;await showBatch(batch,{open:true});});box.append(button);}
- if(settings){const button=document.createElement('button');button.className='quiet-link';button.textContent=message.includes('尚未配置')?'配置 Agent':'检查配置';button.onclick=safe(()=>navigate('settings'));box.append(button);}
+ if(settings){const button=document.createElement('button');button.className='quiet-link';button.textContent=settingsLabel||(message.includes('尚未设置默认')||message.includes('尚未配置')?'前往配置':'检查配置');button.onclick=safe(()=>navigate('settings',{subPage:'models'}));box.append(button);}
 }
 function emptySource(title,detail,choose=false){
  return '<div class="source-empty"><svg aria-hidden="true"><use href="#batch"/></svg><strong>'+escapeText(title)+'</strong><p>'+escapeText(detail)+'</p>'+(choose?'<button class="primary" id="chooseDirectory">'+(typeof choose==='string'?choose:'选择文件夹')+'</button>':'')+'</div>';
@@ -610,7 +632,7 @@ async function batch(){
   if(importKind==='paste'&&!batch$('#pasteInput').value.trim()){importFeedback('请先粘贴或输入工作记录。');batch$('#pasteInput').setAttribute('aria-invalid','true');batch$('#pasteInput').focus();updateImportControls();return;}
   if(importKind==='todo'&&!todoSelection.size){importFeedback('请先勾选要带入的待办工时。');updateImportControls();return;}
   rememberImportEdits();clearReadFeedback();importBusy=true;updateImportControls();
-  batch$('#readStage').textContent=importKind==='todo'?'正在读取所选工时':'Agent 正在识别工时记录';
+  batch$('#readStage').textContent=importKind==='todo'?'正在读取所选工时':'AI 正在识别工时记录';
   batch$('#readSource').textContent=importName();batch$('#readCount').textContent='';batch$('#readMeter').removeAttribute('value');
   try{
    const parsed=importKind==='todo'
@@ -632,7 +654,11 @@ async function batch(){
     ?['已带入所选工时，请核对后提交。',parsed.notice].filter(Boolean).join(' ')
     :'已按原文识别工时记录，请核对并补齐标记的字段后提交。';
    showStep(2);
-  }catch(error){importFeedback(error.message,{settings:['DESTINATION_UNVERIFIED','AGENT_UNCONFIGURED','CLI_NOT_FOUND','MODEL_CONFIGURATION','MODEL_KEY_MISSING'].includes(error.code)});}
+  }catch(error){
+   const showSettings=SETTINGS_CONFIG_ERROR_CODES.has(error.code);
+   const label=error.code==='AI_UNCONFIGURED'?'前往配置':'检查配置';
+   importFeedback(error.message,{settings:showSettings,settingsLabel:label});
+  }
   finally{importBusy=false;updateImportControls();}
  });
  batch$('#previewBody').innerHTML=emptySource('选择一份文档预览','仅展示文字内容，不更改原文件。');
@@ -1018,7 +1044,7 @@ async function showBatch(batch,{open=false}={}){
     const next=await call('retry',{batchId:batch.id,itemId:item.id,allowDuplicate:item.status==='duplicate'});await showBatch(next,{open:true});
    });outcome.append(button);
    if(item.code==='AUTH' || item.code==='AUTHENTICATION' || item.code==='UNAUTHORIZED' || /登录|认证/.test(item.error||'')){
-    const repair=document.createElement('button');repair.className='result-action';repair.textContent='重新连接';repair.disabled=batch.running;repair.onclick=safe(async()=>{close();repairJiraConnection=true;await navigate('settings');});outcome.append(repair);
+    const repair=document.createElement('button');repair.className='result-action';repair.textContent='重新连接';repair.disabled=batch.running;repair.onclick=safe(async()=>{close();repairJiraConnection=true;await navigate('settings',{subPage:'jira',editJira:true});});outcome.append(repair);
    }
   }
   drawer.querySelector('.result-rows').append(row);
@@ -1108,10 +1134,18 @@ function history(){
  $('input#search').oninput=event=>{query=event.target.value.trim().toLowerCase();render();};
  $('#resultStatus').onchange=event=>{status=event.target.value;render();};render();
 }
-async function settings(){
+async function settings(options={}){
  const {mountSettings}=await import('./settings-view.js');
- await mountSettings({host:main,call,refresh,getSnapshot:()=>snapshot,toast,editJira:repairJiraConnection,onResume:activeBatch?async()=>{const batch=await call('getBatch',{id:activeBatch});await navigate(batchSource(batch).startsWith('batch/')?'batch':'daily');await showBatch(batch,{open:true});}:null});
+ const editJira=Boolean(options.editJira||repairJiraConnection);
+ const initialSubPage=options.subPage||'jira';
  repairJiraConnection=false;
+ const controller=await mountSettings({
+  host:main,call,refresh,getSnapshot:()=>snapshot,toast,
+  subPage:initialSubPage,editJira,
+  onResume:activeBatch?async()=>{const batch=await call('getBatch',{id:activeBatch});await navigate(batchSource(batch).startsWith('batch/')?'batch':'daily');await showBatch(batch,{open:true});}:null
+ });
+ activeSettingsController=controller;
+ disposeWorkspace=()=>{controller.dispose();activeSettingsController=null;};
 }
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelector('.record-editor[open]'))document.querySelector('.hours-popover')?.remove();});
 navigate(page).catch(error=>{main.innerHTML='<header class="topbar"><h1>PM工作台</h1></header><p>'+escapeText(error.message)+'</p><button id="retryLoad">重新打开</button>';$('#retryLoad').onclick=()=>location.reload();});

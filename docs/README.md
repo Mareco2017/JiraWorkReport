@@ -18,7 +18,7 @@
 - [提交协调](../app/submission.js)：处理逐条提交、结果核对、失败重试和历史记录。
 - [批量带入](../app/batch-import.js)：支持本地文档、手动粘贴及逐笔带入待办工时；[回归测试](../tests/todo-worklog.test.js)覆盖待办和草稿联动。
 - [工时规则](../app/worklogs.js)：正式填报的日期、工时粒度和工单要求由日填报、批量填报共用。
-- [Agent 接入](../app/agent.js)：调用 CLI 生成工时类型及子任务建议。
+- [Agent 接入](../app/agent.js)：直连 OpenAI 兼容 HTTP 接口（Chat Completions / Responses）生成工时类型建议与批量填报解析，配合 [AI 配置规则](../app/ai-config.js) 进行地址校验、默认模型解析与上下文窗口估算。
 - [自动测试](../tests/)：使用虚构账号、工单和受控接口验证业务行为。
 - [打包脚本](../scripts/package.mjs)：生成 macOS 和 Windows 应用及 ZIP。
 - [手动 Release 构建](../.github/workflows/release.yml)：手动指定源码提交和已有 Release 草稿，执行测试、生成三平台 ZIP，核对源码、架构和公开范围后上传附件；核对完成后再正式发布。
@@ -31,6 +31,7 @@
 
 ## 版本发布
 
+- [v0.5.0](https://github.com/Mareco2017/JiraWorkReport/releases/tag/v0.5.0) 移除 DSH / Codex CLI 依赖，改为自定义 AI 供应商与模型管理（支持 OpenAI Chat Completions 与 Responses、拉取/选择模型、配置上下文窗口与思考等级、设置全局默认模型）；「链接与配置」拆分为独立的「JIRA配置」与「供应商及模型」子侧栏。提供 Apple 芯片 Mac、Intel Mac、Windows x64 安装包及 SHA-256 校验文件。
 - [v0.4.0](https://github.com/Mareco2017/JiraWorkReport/releases/tag/v0.4.0) 更名为 PM工作台，新增项目管理、甘特排期和自定义字段，支持记忆主菜单状态和列表列宽。
 - [v0.3.1](https://github.com/Mareco2017/JiraWorkReport/releases/tag/v0.3.1) 修复月度工单自动创建与绑定、本人子任务匹配、失败后重试和提交成功后的返回页面。提供 Apple 芯片 Mac、Intel Mac、Windows x64 安装包及 SHA-256 校验文件。
 - [v0.3.0](https://github.com/Mareco2017/JiraWorkReport/releases/tag/v0.3.0)：个人待办支持清单式子任务、列表进度和添加弹窗；完成待办不再打开工时弹窗，有未完成子任务时确认后父子全部完成；分组数量联动右侧筛选；完成按钮/空状态/标题与评论样式对齐。提供 Apple 芯片 Mac、Intel Mac、Windows x64 的 ZIP 及 SHA-256 校验文件。

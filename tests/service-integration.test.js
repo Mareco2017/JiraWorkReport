@@ -47,7 +47,7 @@ async function fixture(t) {
    throw Error('unexpected endpoint '+path);
  };
  const service=new WorkbenchService({store,secrets,documentsFactory:directory=>new DocumentDirectory({directory}),agent:{async extract(content){
-   modelCalls.push(content);if(extractFailure){extractFailure=false;throw Object.assign(new Error('受控识别失败，当前内容已保留'),{code:'CLI_TIMEOUT'});}
+   modelCalls.push(content);if(extractFailure){extractFailure=false;throw Object.assign(new Error('受控识别失败，当前内容已保留'),{code:'MODEL_TIMEOUT'});}
    const evidence='梳理需求',line=content.split('\n').findIndex(text=>text.includes(evidence))+1;
    assert(line>0,'模型替身只支持本测试明确声明的事实');
    return [{title:evidence,day:'2024-02-15',hours:1,type:'需求分析',startLine:line,endLine:line,evidence,evidenceOccurrence:1}];
@@ -152,7 +152,7 @@ function wordDocument(body) {
 
 async function importReady(f,{folder=true}={}) {
  await f.connect();const config=await f.store.loadConfig();
- config.agent={engine:'Codex CLI',mode:'custom',approvedInternal:true};
+ config.ai={providers:[{id:'p1',name:'测试网关',format:'openai-chat-completions',baseUrl:'http://localhost:11434/v1',models:[{id:'m1',contextWindow:null,thinkingLevel:'default'}]}],defaultModel:{providerId:'p1',modelId:'m1'}};
  if(folder){config.notesDirectory=join(f.directory,'documents');await mkdir(config.notesDirectory);}
  await f.store.saveConfig(config);return config;
 }
@@ -197,7 +197,7 @@ test('通用批量 TC-038 识别失败不写半批，保留旧稿并从相同来
  await f.service.call('saveDraft',{record:draft('old')});const before=(await f.service.call('initialize')).state;
  const file='恢复.txt';await writeFile(join(config.notesDirectory,file),'2024-02-15，1小时梳理需求。');
  const preview=await f.service.call('readDocument',{file});f.setExtractFail();
- await assert.rejects(f.service.call('parseImport',{kind:'file',sourceId:preview.source.id}),{code:'CLI_TIMEOUT'});
+ await assert.rejects(f.service.call('parseImport',{kind:'file',sourceId:preview.source.id}),{code:'MODEL_TIMEOUT'});
  assert.deepEqual((await f.service.call('initialize')).state,before);assert.equal(f.posts.length,0);
  const imported=await f.service.call('parseImport',{kind:'file',sourceId:preview.source.id});await submitImported(f,imported);
  const after=(await f.service.call('initialize')).state;assert.deepEqual(after.drafts.find(x=>x.id==='old'),before.drafts[0]);assert.equal(f.modelCalls.length,2);assert.equal(f.posts.length,1);

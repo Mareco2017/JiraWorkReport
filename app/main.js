@@ -9,7 +9,6 @@ import {JiraClient} from './jira.js';
 import {SubmissionService} from './submission.js';
 import {AgentService} from './agent.js';
 import {WorkbenchService} from './service.js';
-import {discoverRuntimes} from './runtimes.js';
 import {loadSiteDefaults} from './site-defaults.js';
 
 const directory=dirname(fileURLToPath(import.meta.url));
@@ -32,25 +31,18 @@ const store=new Store(dataRoot);
 const config=await store.loadConfig();
 if(!config.notesDirectory && siteDefaults.notesRelativeDirectory){
   const folder=join(app.getPath('documents'),siteDefaults.notesRelativeDirectory,new Date().getFullYear()+'工作安排');
-  try{await access(folder);config.notesDirectory=folder;await store.saveConfig(config);}catch{}
+  try{await access(folder);await store.updateConfig(current=>{current.notesDirectory=folder;return current;});}catch{}
 }
 const secrets=new Secrets(join(dataRoot,'credentials'),safeStorage);
 const agent=new AgentService({secrets});
 const service=new WorkbenchService({
   store,secrets,agent,
-  discoverRuntimes:()=>discoverRuntimes({home:app.getPath('home')}),
   defaultProject:siteDefaults.projectKey,
-  // 真实事项只交给本机配置中已核实的模型来源；公开示例不信任任何网关。
-  trustedModelOrigins:siteDefaults.trustedModelOrigins,
   createJira: config=>new JiraClient(config),
   createSubmission: (jira,hooks)=>new SubmissionService({store,jira,onUpdate:batch=>window?.webContents.send('workbench:update',batch),...hooks}),
   documentsFactory: directory=>new DocumentDirectory({directory}),
   chooseDirectory: async()=>{
     const selected=await dialog.showOpenDialog(window,{properties:['openDirectory']});
-    return selected.canceled ? null : selected.filePaths[0];
-  },
-  chooseExecutable: async()=>{
-    const selected=await dialog.showOpenDialog(window,{properties:['openFile']});
     return selected.canceled ? null : selected.filePaths[0];
   },
   openExternal: url=>shell.openExternal(url)

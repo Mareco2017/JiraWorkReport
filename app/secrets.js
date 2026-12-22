@@ -1,4 +1,4 @@
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 
@@ -40,5 +40,13 @@ export class Secrets {
     const decrypted = safe.decryptStringAsync ? (await safe.decryptStringAsync(bytes)).result : safe.decryptString(bytes);
     if (typeof decrypted !== 'string') throw unavailable();
     return decrypted;
+  }
+
+  /** 安全删除指定凭据文件；拒绝路径穿越和非法引用，对已不存在的合法 UUID 幂等返回。 */
+  async remove(reference) {
+    if (typeof reference !== 'string' || !/^[0-9a-f-]{36}$/.test(reference)) {
+      throw Object.assign(new Error('凭据引用无效'),{code:'INVALID_CREDENTIAL_REFERENCE'});
+    }
+    await rm(join(this.root,reference+'.bin'),{force:true});
   }
 }

@@ -16,7 +16,7 @@ app.whenReady().then(async()=>{
  const issues=[{id:'1',key:'DEMO-1024',title:'报表筛选体验优化',subtasks:[]}];
  ipcMain.handle('workbench:call',async(_,name,payload)=>{
   let value;
-  if(name==='initialize')value={config:{notesDirectory:scene==='directory_unconfigured'?'':'/Users/demo/Documents/工作记录',jira:{username:'演示连接'},agent:scene==='agent_unconfigured'?null:{engine:'已配置'}},state,today:'2026-11-10',runtimes:{}};
+  if(name==='initialize')value={config:{notesDirectory:scene==='directory_unconfigured'?'':'/Users/demo/Documents/工作记录',jira:{username:'演示连接'},ai:scene==='agent_unconfigured'?{providers:[],defaultModel:null}:{providers:[{id:'p1',name:'演示网关',format:'openai-chat-completions',baseUrl:'http://localhost:11434/v1',hasApiKey:false,models:[{id:'m1',contextWindow:131072,thinkingLevel:'default'}]}],defaultModel:{providerId:'p1',modelId:'m1'}}},state,today:'2026-11-10'};
   else if(name==='listDocuments'){
    if(scene==='directory_failed')return {ok:false,error:'目录不存在',code:'ENOENT'};
    value={files:scene==='directory_empty'?[]:[{id:'work.md',name:source.name,modifiedAt:'2026-11-10T01:30:00Z'},{id:'review.docx',name:'需求评审纪要.docx',modifiedAt:'2026-11-09T09:20:00Z'},{id:'notes.txt',name:'沟通事项.txt',modifiedAt:'2026-11-06T08:10:00Z'},{id:'intro.md',name:'项目说明.md',modifiedAt:'2026-11-05T02:00:00Z'}]};
@@ -25,9 +25,9 @@ app.whenReady().then(async()=>{
    value={source:scene==='no_records'?{...source,name:'项目说明.md',fileName:'项目说明.md'}:source,content:scene==='no_records'?'# 项目说明\n\n此文档用于介绍项目背景与术语。\n\n## 文件约定\n支持 Markdown、文本和 Word 文档。\n\n这里没有实际工作事项、日期或耗时记录。':text};
   }else if(name==='parseImport'){
    if(scene==='parsing')return new Promise(()=>{});
-   if(['parse_failed','paste_failed'].includes(scene))return {ok:false,error:'Agent 识别失败：响应超时。当前内容已保留，请重试。',code:'CLI_TIMEOUT'};
-   if(scene==='agent_unconfigured')return {ok:false,error:'尚未配置 Agent。请完成配置后，再解析当前内容。',code:'AGENT_UNCONFIGURED'};
-   if(scene==='agent_unverified')return {ok:false,error:'当前模型服务尚未满足内容调用条件，请核对现有 Agent 配置。',code:'DESTINATION_UNVERIFIED'};
+   if(['parse_failed','paste_failed'].includes(scene))return {ok:false,error:'模型响应超时，当前内容已保留，可重试或检查配置。',code:'MODEL_TIMEOUT'};
+   if(scene==='agent_unconfigured')return {ok:false,error:'尚未设置默认 AI 模型，请先前往「链接与配置」完成配置',code:'AI_UNCONFIGURED'};
+   if(scene==='agent_unverified')return {ok:false,error:'当前模型配置无效，请检查模型配置后重试。',code:'MODEL_CONFIGURATION'};
    if(['registered','registered_reopened'].includes(scene)){batch={id:'original-batch',items:rows().map((row,i)=>({...row,status:'success',targetKey:'DEMO-1024',worklogId:'existing-'+i})),running:false};value={source,records:[],outcome:'registered',batchId:batch.id};}
    else value={source:payload.kind==='paste'?{...source,id:'paste-key',kind:'paste',name:'手动粘贴内容'}:source,records:scene==='no_records'?[]:rows(),outcome:scene==='no_records'?'empty':'extracted'};
   }else if(name==='searchIssues')value=issues;

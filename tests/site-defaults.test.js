@@ -13,18 +13,24 @@ async function fixture(t) {
   return directory;
 }
 
-test('fresh checkout uses the public example without trusting a model gateway',async t=>{
+test('fresh checkout uses the public example without trustedModelOrigins',async t=>{
   const settings=await loadSiteDefaults(await fixture(t));
   assert.equal(settings.projectKey,'DEMO');
-  assert.deepEqual(settings.trustedModelOrigins,[]);
+  assert.equal('trustedModelOrigins' in settings,false);
   assert.equal(settings.notesRelativeDirectory,'');
 });
 
-test('private deployment settings preserve the project, gateway and note location',async t=>{
+test('private deployment settings without trustedModelOrigins load cleanly',async t=>{
   const directory=await fixture(t);
-  const settings={projectKey:'TEAM',trustedModelOrigins:['https://models.example.test'],notesRelativeDirectory:'知识库/工作笔记'};
+  await writeFile(join(directory,'site-defaults.local.json'),JSON.stringify({projectKey:'TEAM',notesRelativeDirectory:'知识库/工作笔记'}));
+  assert.deepEqual(await loadSiteDefaults(directory),{projectKey:'TEAM',notesRelativeDirectory:'知识库/工作笔记'});
+});
+
+test('legacy private deployment settings with trustedModelOrigins are tolerated and ignored',async t=>{
+  const directory=await fixture(t);
+  const settings={projectKey:'TEAM',trustedModelOrigins:['https://old.corp.test'],notesRelativeDirectory:'知识库/工作笔记'};
   await writeFile(join(directory,'site-defaults.local.json'),JSON.stringify(settings));
-  assert.deepEqual(await loadSiteDefaults(directory),settings);
+  assert.deepEqual(await loadSiteDefaults(directory),{projectKey:'TEAM',notesRelativeDirectory:'知识库/工作笔记'});
 });
 
 test('damaged private settings fail instead of silently switching the workspace to the example',async t=>{
@@ -33,9 +39,10 @@ test('damaged private settings fail instead of silently switching the workspace 
   await assert.rejects(loadSiteDefaults(directory),SyntaxError);
 });
 
-test('deployment settings reject malformed trusted origins at the file boundary',async t=>{
+test('deployment settings reject invalid projectKey or escaping notesRelativeDirectory',async t=>{
   const directory=await fixture(t);
-  const settings={projectKey:'TEAM',trustedModelOrigins:['https://models.example.test/v1'],notesRelativeDirectory:''};
-  await writeFile(join(directory,'site-defaults.local.json'),JSON.stringify(settings));
+  await writeFile(join(directory,'site-defaults.local.json'),JSON.stringify({projectKey:'bad-key',notesRelativeDirectory:''}));
+  await assert.rejects(loadSiteDefaults(directory),/站点配置格式/);
+  await writeFile(join(directory,'site-defaults.local.json'),JSON.stringify({projectKey:'TEAM',notesRelativeDirectory:'../escape'}));
   await assert.rejects(loadSiteDefaults(directory),/站点配置格式/);
 });

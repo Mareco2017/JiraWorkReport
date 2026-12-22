@@ -4,6 +4,17 @@ import {selectMonth} from './worklogs.js';
 import {PersonalTodoService,todoCommands} from './todos.js';
 import {BatchImportService,todoEntryRecordId} from './batch-import.js';
 import {refreshTodoDraft,todoWorkLogOrigin} from './todo-data.js';
+import {
+  RESPONSE_FORMATS,
+  emptyAiConfig,
+  normalizeBaseUrl,
+  isHttpsUrl,
+  validateProviderInput,
+  validateModelInput,
+  resolveDefaultModel,
+  stripLegacyAiFields,
+  publicAiConfig
+} from './ai-config.js';
 import { randomUUID } from 'node:crypto';
 
 // 桌面页面只调用这里列出的业务动作。凭据读取和远端请求留在主进程。
@@ -19,18 +30,96 @@ export class WorkbenchService {
     return this.createJira({...config.jira,project:(await this.scope(config)).project,token:await this.secrets.get(config.jira.keyRef)});
   }
   publicConfig(config) {
-    const copy = structuredClone(config);
-    for (const section of ['jira','agent']) {
-      if (copy[section]) {
-        copy[section].hasToken = Boolean(copy[section].keyRef);
-        delete copy[section].keyRef;
+    const copy = structuredClone(config || {});
+    delete copy.agent;
+    delete copy.modelServices;
+    if (copy.jira) {
+      copy.jira.hasToken = Boolean(copy.jira.keyRef);
+      delete copy.jira.keyRef;
+    }
+    copy.ai = publicAiConfig(copy.ai);
+    return copy;
+  }
+  async removeSecretsSafely(refs) {
+    if (!refs?.length || typeof this.secrets?.remove !== 'function') return;
+    for (const ref of refs) {
+      try { await this.secrets.remove(ref); }
+      catch (err) { console.warn('旧凭据文件清理未完成：', err?.code || 'REMOVE_FAILED'); }
+    }
+  }
+  async mutateConfig(change) {
+    let removableLegacy = [];
+    const apply = current => {
+      const stripped = stripLegacyAiFields(current);
+      if (stripped.removableKeyRefs.length) removableLegacy = stripped.removableKeyRefs;
+      return change(current) || current;
+    };
+    let saved;
+    if (typeof this.store.updateConfig === 'function') {
+      saved = await this.store.updateConfig(apply);
+    } else {
+      const current = structuredClone(await this.store.loadConfig());
+      saved = apply(current);
+      await this.store.saveConfig(saved);
+    }
+    await this.removeSecretsSafely(removableLegacy);
+    return saved;
+  }
+  async cleanupLegacyConfig(config) {
+    const needsClean = Object.hasOwn(config || {}, 'agent') || Object.hasOwn(config || {}, 'modelServices');
+    if (!needsClean) return config;
+    const stripped = stripLegacyAiFields(config);
+    if (!stripped.changed) return config;
+    if (typeof this.store.updateConfig === 'function') {
+      try {
+        let removable = [];
+        const updated = await this.store.updateConfig(current => {
+          const info = stripLegacyAiFields(current);
+          removable = info.removableKeyRefs;
+          return current;
+        });
+        await this.removeSecretsSafely(removable);
+        return updated;
+      } catch (err) {
+        console.warn('旧版模型配置清理未完成，已保留启动流程：', err?.code || 'CLEANUP_FAILED');
+        return config;
       }
     }
-    for (const service of copy.modelServices || []) {
-      service.hasToken = Boolean(service.keyRef);
-      delete service.keyRef;
+    if (typeof this.store.saveConfig === 'function') {
+      try {
+        await this.store.saveConfig(config);
+        await this.removeSecretsSafely(stripped.removableKeyRefs);
+      } catch (err) {
+        console.warn('旧版模型配置清理未完成，已保留启动流程：', err?.code || 'CLEANUP_FAILED');
+      }
     }
-    return copy;
+    return config;
+  }
+  /** 统一校验 Base URL、改地址留空密钥确认及 HTTPS 缺密钥前置拦截（三接口共用）。 */
+  resolveProviderAuth(config, { providerId, baseUrl, apiKey, confirmReuseKey }) {
+    const normalizedUrl = normalizeBaseUrl(baseUrl);
+    const providers = Array.isArray(config?.ai?.providers) ? config.ai.providers : [];
+    const existing = providerId ? providers.find(p => p.id === providerId) : null;
+    if (providerId && !existing) {
+      throw Object.assign(new Error('供应商不存在或已被删除，请刷新列表后重试。'), { code: 'MODEL_CONFIGURATION' });
+    }
+    const trimmedKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+    let existingUrl = '';
+    if (existing?.baseUrl) {
+      try { existingUrl = normalizeBaseUrl(existing.baseUrl); } catch { existingUrl = existing.baseUrl; }
+    }
+    const urlChanged = Boolean(existing?.keyRef) && existingUrl !== normalizedUrl;
+    if (urlChanged && !trimmedKey && confirmReuseKey !== true) {
+      throw Object.assign(
+        new Error('检测到请求地址已变更，请重新填写 API Key 或勾选确认沿用原密钥。'),
+        { code: 'MODEL_URL_CHANGED_CONFIRM_REQUIRED', field: 'apiKey' }
+      );
+    }
+    const reuseKeyRef = !trimmedKey && existing?.keyRef ? existing.keyRef : '';
+    if (isHttpsUrl(normalizedUrl) && !trimmedKey && !reuseKeyRef) {
+      throw Object.assign(new Error('HTTPS 供应商必须填写 API Key。'), { code: 'MODEL_KEY_MISSING', field: 'apiKey' });
+    }
+    return { normalizedUrl, existing, trimmedKey, reuseKeyRef };
   }
   async submitter(config) {
     if (!this.submission) this.submission = this.createSubmission(await this.client(config),{
@@ -126,7 +215,7 @@ export class WorkbenchService {
       if(command==='requirementOpenLink')return openLink(this.store,data,this.openExternal);
       return saveProject(this.store,command,data);
     }
-    const commands = new Set([...todoCommands,'initialize','saveDraft','deleteDraft','deleteRecord','updateRecord','saveCommonTypes','searchIssues','getIssue','listOwnSubtasks','listTypes','searchMonthly','findMonthly','testJira','saveJira','listDocuments','readDocument','parseImport','importTodos','chooseNotes','chooseExecutable','testAgent','saveAgent','suggest','bindMonth','startSubmission','getBatch','retry','returnToDrafts','openIssue','syncTodoDrafts']);
+    const commands = new Set([...todoCommands,'initialize','saveDraft','deleteDraft','deleteRecord','updateRecord','saveCommonTypes','searchIssues','getIssue','listOwnSubtasks','listTypes','searchMonthly','findMonthly','testJira','saveJira','listDocuments','readDocument','parseImport','importTodos','chooseNotes','aiSaveProvider','aiDeleteProvider','aiFetchModels','aiTestModel','aiSetDefaultModel','suggest','bindMonth','startSubmission','getBatch','retry','returnToDrafts','openIssue','syncTodoDrafts']);
     if (!commands.has(command)) throw new Error('不支持的工作台操作');
     if(todoCommands.includes(command)){
       const result=await (['todoUpdateWorkLog','todoDeleteWorkLog'].includes(command)
@@ -138,15 +227,13 @@ export class WorkbenchService {
       return {...result,state};
     }
     if(command==='syncTodoDrafts')return this.syncTodoDrafts();
-    const config = await this.store.loadConfig();
-    // Earlier UI drafts saved a misspelled engine label. Normalize at the configuration boundary, retaining credential references.
-    for (const setting of [config.agent, ...(config.modelServices || [])]) {
-      if (setting?.engine === 'DSC CLI') setting.engine = 'DSH CLI';
+    let config = await this.store.loadConfig();
+    if (command === 'initialize') {
+      config = await this.cleanupLegacyConfig(config);
+      const scope = await this.scope(config);
+      return {config:this.publicConfig(config),state:await this.store.load(scope),today:this.today?.() || new Date().toLocaleDateString('sv-SE')};
     }
     const scope = await this.scope(config);
-    if (command === 'initialize') {
-      return {config:this.publicConfig(config),runtimes:this.discoverRuntimes?await this.discoverRuntimes():{},state:await this.store.load(scope),today:this.today?.() || new Date().toLocaleDateString('sv-SE')};
-    }
     if (command === 'testJira') {
       this.verifiedJira=null;
       const token = data.token || (data.url === config.jira?.url && data.username === config.jira?.username && config.jira.keyRef ? await this.secrets.get(config.jira.keyRef) : '');
@@ -161,11 +248,13 @@ export class WorkbenchService {
       if (!candidate || candidate.url !== data.url || candidate.username !== data.username) throw new Error('请先测试当前连接');
       const keyRef = await this.secrets.put(candidate.token);
       const user = candidate.connection.user;
-      config.jira = {url:candidate.url,projectKey:candidate.connection.project?.key || scope.project,username:user.name,keyRef,userKey:user.key || user.name,timeZone:user.timeZone,typeNames:(candidate.connection.types || []).map(type=>type.name)};
-      await this.store.saveConfig(config);
+      const updated = await this.mutateConfig(current => {
+        current.jira = {url:candidate.url,projectKey:candidate.connection.project?.key || scope.project,username:user.name,keyRef,userKey:user.key || user.name,timeZone:user.timeZone,typeNames:(candidate.connection.types || []).map(type=>type.name)};
+        return current;
+      });
       this.verifiedJira = null;
       this.submission = null;
-      return this.publicConfig(config);
+      return this.publicConfig(updated);
     }
     if (command === 'saveDraft') {
       const record = {...data.record,id:data.record.id || randomUUID()};
@@ -184,13 +273,18 @@ export class WorkbenchService {
       if(typeof data.id!=='string'||!data.id.trim()||!data.changes||typeof data.changes!=='object'||Array.isArray(data.changes))throw new Error('请填写需要修改的记录内容');
       return (await this.submitter(config)).updateRecord(data.id,data.changes);
     }
-    if (command === 'saveCommonTypes') { config.commonTypes=data.types;await this.store.saveConfig(config);return this.publicConfig(config); }
+    if (command === 'saveCommonTypes') {
+      const updated = await this.mutateConfig(current => { current.commonTypes = data.types; return current; });
+      return this.publicConfig(updated);
+    }
     if (command === 'chooseNotes') {
       const directory=await this.chooseDirectory();
-      if(directory){config.notesDirectory=directory;await this.store.saveConfig(config);this.batchImport?.clearPreview();}
+      if(directory){
+        await this.mutateConfig(current => { current.notesDirectory = directory; return current; });
+        this.batchImport?.clearPreview();
+      }
       return directory;
     }
-    if (command === 'chooseExecutable') return this.chooseExecutable();
     if (['listDocuments','readDocument','parseImport','importTodos'].includes(command)) {
       this.batchImport ||= new BatchImportService({store:this.store,agent:this.agent,documentsFactory:this.documentsFactory});
       if(command==='parseImport')return this.batchImport.parse(data,config,scope);
@@ -203,36 +297,134 @@ export class WorkbenchService {
       if(command==='listDocuments')return {files:await this.documentsFactory(config.notesDirectory).list()};
       return this.batchImport.read(data.file,config,scope);
     }
-    if (command==='testAgent') {
-      this.verifiedAgent=null;
-      const candidate={...data.config,approvedInternal:false};
-      // 可信目的地来自主进程中已核实的单位网关，页面字段无法自行授予权限。
-      if(candidate.mode==='custom'){
-        const origin=new URL(candidate.url).origin;
-        candidate.approvedInternal=(this.trustedModelOrigins||[]).includes(origin);
+    if (command === 'aiSaveProvider') {
+      const rawProvider = data.provider || {};
+      const parsed = validateProviderInput(rawProvider);
+      const auth = this.resolveProviderAuth(config, {
+        providerId: rawProvider.id,
+        baseUrl: parsed.baseUrl,
+        apiKey: data.apiKey,
+        confirmReuseKey: data.confirmReuseKey
+      });
+      let newKeyRef = '';
+      if (auth.trimmedKey) {
+        newKeyRef = await this.secrets.put(auth.trimmedKey);
       }
-      if(data.key) candidate.keyRef=await this.secrets.put(data.key);
-      else {
-        const saved=(config.modelServices||[]).find(service=>service.url===candidate.url && service.model===candidate.model);
-        candidate.keyRef=saved?.keyRef || (candidate.url===config.agent?.url?config.agent.keyRef:undefined);
+      const nextKeyRef = newKeyRef || auth.reuseKeyRef || '';
+      const providerId = auth.existing?.id || randomUUID();
+      const oldKeyRefToDelete = newKeyRef && auth.existing?.keyRef && auth.existing.keyRef !== newKeyRef
+        ? auth.existing.keyRef
+        : '';
+
+      let updated;
+      try {
+        updated = await this.mutateConfig(current => {
+          current.ai = current.ai && typeof current.ai === 'object' ? current.ai : emptyAiConfig();
+          current.ai.providers = Array.isArray(current.ai.providers) ? current.ai.providers : [];
+          const nextEntry = {
+            id: providerId,
+            name: parsed.name,
+            format: parsed.format,
+            baseUrl: parsed.baseUrl,
+            ...(nextKeyRef ? { keyRef: nextKeyRef } : {}),
+            models: parsed.models
+          };
+          const index = current.ai.providers.findIndex(p => p.id === providerId);
+          if (index < 0) current.ai.providers.push(nextEntry);
+          else current.ai.providers[index] = nextEntry;
+
+          if (parsed.defaultModelId) {
+            current.ai.defaultModel = { providerId, modelId: parsed.defaultModelId };
+          } else if (current.ai.defaultModel?.providerId === providerId) {
+            // 该供应商原先持有全局默认模型，但本次保存移除了它或取消了默认标记
+            current.ai.defaultModel = null;
+          }
+          return current;
+        });
+      } catch (error) {
+        // 落盘失败时回滚刚写入的新凭据，防止产生孤儿密钥文件
+        if (newKeyRef) await this.removeSecretsSafely([newKeyRef]);
+        throw error;
       }
-      const result=await this.agent.test(candidate);
-      this.verifiedAgent={candidate,fingerprint:JSON.stringify(data.config)};
-      return result;
+      if (oldKeyRefToDelete) await this.removeSecretsSafely([oldKeyRefToDelete]);
+      return this.publicConfig(updated);
     }
-    if(command==='saveAgent'){
-      if(!this.verifiedAgent || this.verifiedAgent.fingerprint!==JSON.stringify(data.config)) throw new Error('请先检测当前引擎与模型');
-      config.agent=this.verifiedAgent.candidate;
-      if(config.agent.mode==='custom'){
-        const services=config.modelServices ||= [];
-        const saved=services.find(row=>row.url===config.agent.url && row.model===config.agent.model);
-        if(saved) Object.assign(saved,config.agent);else services.push({...config.agent});
+    if (command === 'aiDeleteProvider') {
+      const providerId = String(data.providerId || '');
+      let removedKeyRef = '';
+      const updated = await this.mutateConfig(current => {
+        current.ai = current.ai && typeof current.ai === 'object' ? current.ai : emptyAiConfig();
+        current.ai.providers = Array.isArray(current.ai.providers) ? current.ai.providers : [];
+        const target = current.ai.providers.find(p => p.id === providerId);
+        if (!target) {
+          throw Object.assign(new Error('供应商不存在或已被删除。'), { code: 'MODEL_CONFIGURATION' });
+        }
+        removedKeyRef = target.keyRef || '';
+        current.ai.providers = current.ai.providers.filter(p => p.id !== providerId);
+        if (current.ai.defaultModel?.providerId === providerId) {
+          current.ai.defaultModel = null;
+        }
+        return current;
+      });
+      if (removedKeyRef) await this.removeSecretsSafely([removedKeyRef]);
+      return this.publicConfig(updated);
+    }
+    if (command === 'aiFetchModels') {
+      const auth = this.resolveProviderAuth(config, {
+        providerId: data.providerId,
+        baseUrl: data.baseUrl,
+        apiKey: data.apiKey,
+        confirmReuseKey: data.confirmReuseKey
+      });
+      return this.agent.listModels({
+        baseUrl: auth.normalizedUrl,
+        apiKey: auth.trimmedKey,
+        keyRef: auth.reuseKeyRef
+      });
+    }
+    if (command === 'aiTestModel') {
+      const format = String(data.format || '');
+      if (!RESPONSE_FORMATS.includes(format)) {
+        throw Object.assign(new Error('请选择有效的响应格式（OpenAI Chat Completions 或 OpenAI Responses）。'), { code: 'MODEL_CONFIGURATION', field: 'format' });
       }
-      await this.store.saveConfig(config);this.verifiedAgent=null;return this.publicConfig(config);
+      const model = validateModelInput(data.model);
+      const auth = this.resolveProviderAuth(config, {
+        providerId: data.providerId,
+        baseUrl: data.baseUrl,
+        apiKey: data.apiKey,
+        confirmReuseKey: data.confirmReuseKey
+      });
+      return this.agent.test({
+        baseUrl: auth.normalizedUrl,
+        format,
+        apiKey: auth.trimmedKey,
+        keyRef: auth.reuseKeyRef,
+        model
+      });
+    }
+    if (command === 'aiSetDefaultModel') {
+      const clear = data === null || (!data.providerId && !data.modelId);
+      const updated = await this.mutateConfig(current => {
+        current.ai = current.ai && typeof current.ai === 'object' ? current.ai : emptyAiConfig();
+        current.ai.providers = Array.isArray(current.ai.providers) ? current.ai.providers : [];
+        if (clear) {
+          current.ai.defaultModel = null;
+          return current;
+        }
+        const provider = current.ai.providers.find(p => p.id === data.providerId);
+        const model = provider?.models?.find(m => m.id === data.modelId);
+        if (!provider || !model) {
+          throw Object.assign(new Error('目标供应商或模型不存在，无法设为默认模型。'), { code: 'MODEL_CONFIGURATION' });
+        }
+        current.ai.defaultModel = { providerId: provider.id, modelId: model.id };
+        return current;
+      });
+      return this.publicConfig(updated);
     }
     if(command==='suggest'){
-      if(!config.agent) throw new Error('尚未配置 Agent，可以继续手动填写');
-      return this.agent.suggest(data.records,config.agent);
+      const target = resolveDefaultModel(config);
+      if(!target) throw Object.assign(new Error('尚未设置默认 AI 模型，请先前往「链接与配置」完成配置。'), { code: 'AI_UNCONFIGURED' });
+      return this.agent.suggest(data.records, target);
     }
     if(command==='bindMonth'){
       if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(data.month)) throw new Error('请选择有效月份');

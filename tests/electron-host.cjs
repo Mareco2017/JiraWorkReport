@@ -16,7 +16,7 @@ app.whenReady().then(async()=>{
  const ref=await secrets.put('fictional-token');
  const notes=path.join(directory,'notes');await fs.mkdir(notes);
  await fs.writeFile(path.join(notes,'报表工作随记.md'),'# 普通工作随记\n2024-02-12，2.5小时梳理报表筛选需求\n2024-02-12，1.5小时评审报表异常交互\n2024-02-13，2小时编写需求规格\n');
- await store.saveConfig({jira:{url:'https://fixture.invalid',username:'tester',userKey:'tester',timeZone:'Asia/Shanghai',keyRef:ref},notesDirectory:notes,agent:{engine:'Codex CLI',mode:'custom',approvedInternal:true}});
+ await store.saveConfig({jira:{url:'https://fixture.invalid',username:'tester',userKey:'tester',timeZone:'Asia/Shanghai',keyRef:ref},notesDirectory:notes,ai:{providers:[{id:'p1',name:'测试网关',format:'openai-chat-completions',baseUrl:'http://localhost:11434/v1',models:[{id:'m1',contextWindow:null,thinkingLevel:'default'}]}],defaultModel:{providerId:'p1',modelId:'m1'}}});
  let worklogs=[],counter=100;
  const issues=[
   {id:'1',key:'DEMO-100',title:'报表筛选体验优化',project:'DEMO',typeId:'10001',assignee:'tester',assigneeName:'tester',created:'2024-02-01',subtasks:[]},
@@ -57,7 +57,7 @@ app.whenReady().then(async()=>{
     return match?[{title:match[3],day:match[1],hours:Number(match[2]),type:'需求分析',startLine:index+1,endLine:index+1,evidence:match[3],evidenceOccurrence:1}]:[];
    });}},
   createJira:()=>jira,createSubmission:jira=>new SubmissionService({store,jira,today:()=> '2024-02-20',onUpdate:batch=>window.webContents.send('workbench:update',batch)}),
-  today:()=> '2024-02-20',documentsFactory:directory=>new DocumentDirectory({directory}),chooseDirectory:async()=>notes,chooseExecutable:async()=>'/fixture/cli',openExternal:async url=>{console.log('Fixture opened URL '+url);}
+  today:()=> '2024-02-20',documentsFactory:directory=>new DocumentDirectory({directory}),chooseDirectory:async()=>notes,openExternal:async url=>{console.log('Fixture opened URL '+url);}
  });
  window=new BrowserWindow({width:1280,height:800,webPreferences:{preload:path.resolve('app/preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true}});
  ipcMain.handle('workbench:call',async(_,name,payload)=>{try{return {ok:true,value:await service.call(name,payload)};}catch(error){return {ok:false,error:error.message,code:error.code,field:error.field};}});

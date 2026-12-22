@@ -3,9 +3,10 @@ import {realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {typeMapping} from './worklogs.js';
 import {refreshTodoDraft,todoWorkLogOrigin} from './todo-data.js';
+import {resolveDefaultModel} from './ai-config.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
-const invalid=()=>Object.assign(new Error('Agent 未返回有效的原文证据，请核对内容后重试'),{code:'INVALID_EXTRACTION'});
+const invalid=()=>Object.assign(new Error('模型未返回有效的原文证据，请核对内容后重试'),{code:'INVALID_EXTRACTION'});
 const normalize=value=>value.replace(/\r\n?/g,'\n');
 const todoError=()=>Object.assign(new Error('请选择要带入的待办工时'),{code:'INVALID_TODOS'});
 // 同一笔待办工时重新带入时，继续使用原草稿标识。
@@ -56,8 +57,9 @@ export class BatchImportService {
   const state=await this.store.load(scope);
   const cached=state.settings.batchImports?.[key];
   if(cached)return this.restore(cached.source,cached.records,state,scope,'restored');
-  if(!config.agent)throw Object.assign(new Error('尚未配置 Agent，请先配置后解析'),{code:'AGENT_UNCONFIGURED'});
-  const extracted=await this.agent.extract(content,config.agent);
+  const target=resolveDefaultModel(config);
+  if(!target)throw Object.assign(new Error('尚未设置默认 AI 模型，请先前往「链接与配置」完成配置'),{code:'AI_UNCONFIGURED'});
+  const extracted=await this.agent.extract(content,target);
   const records=this.locate(extracted,source,content,scope.project);
   if(!records.length)return {source,records:[],outcome:'empty'};
   // All evidence is checked before a single Store transaction; failures cannot leave half an import.

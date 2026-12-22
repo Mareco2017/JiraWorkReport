@@ -3,7 +3,7 @@ const path=require('node:path'),fs=require('node:fs/promises'),assert=require('n
 require('node:fs').mkdirSync(path.join(process.argv[2],'profile'),{recursive:true});app.setPath('userData',path.join(process.argv[2],'profile'));
 app.whenReady().then(async()=>{
  const {Store}=await import('../app/store.js'),{WorkbenchService}=await import('../app/service.js');
- const store=new Store(process.argv[2]);await store.saveConfig({jira:{url:'https://fixture.invalid',username:'fixture-user',keyRef:'fixture'},agent:{engine:'Codex CLI'}});
+ const store=new Store(process.argv[2]);await store.saveConfig({jira:{url:'https://fixture.invalid',username:'fixture-user',keyRef:'fixture'}});
  let initializeCount=0;const service=new WorkbenchService({store,createJira(){throw Error('Unexpected remote call');}});
  ipcMain.handle('workbench:call',async(_,command,payload)=>{if(command==='initialize')initializeCount++;try{return {ok:true,value:await service.call(command,payload)};}catch(error){return {ok:false,error:error.message,code:error.code,field:error.field};}});
  const win=new BrowserWindow({show:false,width:1200,height:750,webPreferences:{preload:path.resolve('app/preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
@@ -54,7 +54,7 @@ app.whenReady().then(async()=>{
  }
  if(process.argv[3]!=='baseline'){
   await run('window.sidebarChanges.length=0');
-  const config=await store.loadConfig();config.jira.username='fixture-updated';config.agent.engine='DSH CLI';await store.saveConfig(config);
+  const config=await store.loadConfig();config.jira.username='fixture-updated';await store.saveConfig(config);
   await go('settings');
   assert.equal(await run("document.querySelector('.setting-panel').textContent.includes('fixture-updated')"),true);
   assert.equal(await run("document.querySelector('#todoNavCount')===window.connectionDot"),true);

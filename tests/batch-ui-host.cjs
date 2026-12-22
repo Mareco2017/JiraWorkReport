@@ -9,12 +9,12 @@ app.whenReady().then(async()=>{
  const commands=[];let parseFailure=false,registered=false,legacyInitial=false,suspendParse=false,releaseParse=null;const recoveryBatches=new Map();let resubmission=0,failNextBatch=false;
  ipcMain.handle('workbench:call',async(_,name,payload)=>{
   commands.push({name,payload});let value;
-  if(name==='initialize')value={config:{notesDirectory:'/fictional/documents',commonTypes:[]},state,today:'2026-11-10',runtimes:{}};
+  if(name==='initialize')value={config:{notesDirectory:'/fictional/documents',commonTypes:[]},state,today:'2026-11-10'};
   else if(name==='listDocuments')value={files:[{id:'work.md',name:'work.md',extension:'.md',modifiedAt:'2026-11-10T00:00:00Z'}]};
   else if(name==='readDocument')value={source:{id:'file-key',kind:'file',name:'work.md',contentHash:'hash1',fileName:'work.md'},content:'2026-11-09 花2小时梳理需求'};
   else if(name==='parseImport'){
    if(suspendParse)await new Promise(resolve=>{releaseParse=resolve;});
-   if(parseFailure)return {ok:false,error:'Agent 识别超时，当前内容已保留，请重试。',code:'CLI_TIMEOUT'};
+   if(parseFailure)return {ok:false,error:'模型响应超时，当前内容已保留，可重试或检查配置。',code:'MODEL_TIMEOUT'};
    const paste=payload.kind==='paste';
    const source={id:paste?'paste-key':'file-key',kind:payload.kind,name:paste?'手动粘贴内容':'work.md',contentHash:paste?'hash2':'hash1'};
    if(registered)return {ok:true,value:{source,records:[],outcome:'registered',batchId:'original-batch'}};

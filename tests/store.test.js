@@ -39,3 +39,20 @@ test('valid JSON with wrong workspace shape is reported as damaged instead of cr
  const state=await store.load(a);assert.deepEqual(state.drafts,[]);assert.equal(state.recovery.code,'DATA_DAMAGED');
  await store.update(a,next=>{next.drafts.push({id:'new'});});assert.equal((await store.load(a)).drafts[0].id,'new');
 });
+test('updateConfig serializes concurrent changes and keeps queue healthy after error',async t=>{
+ const {store}=await fixture(t);
+ await store.saveConfig({jira:{url:a.site},commonTypes:['需求分析']});
+ await Promise.all([
+  store.updateConfig(cfg=>{cfg.notesDirectory='/notes';return cfg;}),
+  store.updateConfig(cfg=>{cfg.commonTypes=[...cfg.commonTypes,'项目管理'];return cfg;})
+ ]);
+ await assert.rejects(store.updateConfig(()=>{throw new Error('boom');}),/boom/);
+ const afterError=await store.loadConfig();
+ assert.equal(afterError.notesDirectory,'/notes');
+ assert.deepEqual(afterError.commonTypes,['需求分析','项目管理']);
+ // 异常后队列不能卡死，后续写入仍能正常落盘
+ await store.updateConfig(cfg=>{cfg.extra='ok';return cfg;});
+ const finalCfg=await store.loadConfig();
+ assert.equal(finalCfg.extra,'ok');
+ assert.equal(finalCfg.jira.url,a.site);
+});

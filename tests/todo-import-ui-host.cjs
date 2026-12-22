@@ -28,7 +28,7 @@ app.whenReady().then(async()=>{
  const commands=[];
  ipcMain.handle('workbench:call',async(_,name,payload)=>{
   commands.push({name,payload});let value;
-  if(name==='initialize')value={config:{notesDirectory:'/fictional/documents',commonTypes:[],jira:{url:'https://fixture.invalid',username:'tester',projectKey:'EXEPD',typeNames:['需求分析','项目管理','日常综合']}},state,today:day,runtimes:{}};
+  if(name==='initialize')value={config:{notesDirectory:'/fictional/documents',commonTypes:[],jira:{url:'https://fixture.invalid',username:'tester',projectKey:'EXEPD',typeNames:['需求分析','项目管理','日常综合']}},state,today:day};
   else if(name==='listDocuments')value={files:[]};
   else if(name==='searchIssues')value={issues:[]};
   else if(name==='todoLoad')value={state:{groups:[],todos},today:day};

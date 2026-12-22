@@ -1,30 +1,81 @@
+import {mountProvidersView} from './settings/providers-view.js';
 import {attachIssueClear,refreshIssueClear} from './issue-input.js';
 
 const text = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const field = (label,id,value='',options='') => `<label class="setting-field"><span>${label}</span><input class="setting-control" id="${id}" value="${text(value)}" ${options}></label>`;
 const facts = pairs => '<dl class="setting-facts">'+pairs.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+text(value)+'</dd></div>').join('')+'</dl>';
 
-/** Mounts only the settings task. All account checks, secret storage and JIRA writes remain in the host API. */
-export async function mountSettings({host,call,refresh,getSnapshot,toast,onResume,editJira=false}) {
+/** 挂载「链接与配置」二级子侧栏外壳及独立的「JIRA配置」「供应商及模型」子页。 */
+export async function mountSettings({host,call,refresh,getSnapshot,toast,onResume,subPage='jira',editJira=false}) {
   if(!document.getElementById('settingsViewStyle')) {
     const link=document.createElement('link');link.id='settingsViewStyle';link.rel='stylesheet';link.href=new URL('./settings-view.css',import.meta.url).href;document.head.append(link);
   }
-  host.classList.add('settings-product');
-  const jiraHost=host.querySelector('#jiraHost'),agentHost=host.querySelector('#agentHost');
+  host.classList.add('settings-host','settings-product');
+  const jiraPane=host.querySelector('#settingsJiraPane'),modelsPane=host.querySelector('#settingsModelsPane');
+  const jiraHost=host.querySelector('#jiraHost');
+  const $ = selector=>host.querySelector(selector);
+
+  let activeSubPage=subPage==='models'?'models':'jira';
   let jiraEditing=editJira||!getSnapshot().config.jira, jiraTested=false, jiraBusy=false, jiraMessage='',jiraTone='';
   let jiraDraft={url:getSnapshot().config.jira?.url || '',username:getSnapshot().config.jira?.username || '',token:''};
-  let agentEditing=false,agentTested=false,agentBusy=false,agentMessage='',agentTone='';
-  let agentDraft,agentKey='',selectedService='',agentPathEditing=false;
   let month=getSnapshot().today.slice(0,7),monthEditing=false,monthSelected=null,monthRows=[],monthMessage='',monthTimer;
-  const $ = selector=>host.querySelector(selector);
+
   function notice(message,tone='') {return message?'<div class="setting-notice '+tone+'" role="status">'+text(message)+'</div>':'';}
   function watchError(action) {return async event=>{try{await action(event);}catch(error){toast(error.message);}};}
-  async function updateSnapshot(){await refresh();}
+  async function updateSnapshot(){await refresh();updateSubDots();}
+
+  function updateSubDots() {
+    const cfg=getSnapshot().config||{};
+    const jiraDot=$('[data-dot="jira"]');
+    if(jiraDot){
+      const ready=Boolean(cfg.jira);
+      jiraDot.className='settings-sub-dot'+(jiraTested?' warn':(ready?' ready':''));
+      jiraDot.title=jiraTested?'待保存':(ready?'已连接':'未配置');
+    }
+    const aiDot=$('[data-dot="models"]');
+    if(aiDot){
+      const ai=cfg.ai||{};
+      const providers=Array.isArray(ai.providers)?ai.providers:[];
+      const def=ai.defaultModel;
+      const hasDefault=Boolean(def&&providers.some(p=>p.id===def.providerId&&(p.models||[]).some(m=>m.id===def.modelId)));
+      aiDot.className='settings-sub-dot'+(hasDefault?' ready':(providers.length?' warn':''));
+      aiDot.title=hasDefault?'已就绪':(providers.length?'未设置默认模型':'未配置');
+    }
+  }
+
+  const providersView=mountProvidersView({pane:modelsPane,call,refresh,getSnapshot,onStatusChange:updateSubDots});
+
+  function showSubPage(next,{editJira:nextEditJira=false}={}) {
+    activeSubPage=next==='models'?'models':'jira';
+    host.querySelectorAll('[data-settings-tab]').forEach(btn=>{
+      const selected=btn.getAttribute('data-settings-tab')===activeSubPage;
+      btn.classList.toggle('active',selected);
+      btn.setAttribute('aria-current',selected?'page':'false');
+    });
+    jiraPane.hidden=activeSubPage!=='jira';
+    modelsPane.hidden=activeSubPage!=='models';
+    if(activeSubPage==='jira'){
+      if(nextEditJira){
+        const saved=getSnapshot().config.jira;
+        jiraDraft={url:saved?.url||'',username:saved?.username||'',token:''};
+        jiraEditing=true;jiraTested=false;jiraMessage='';
+      }
+      paintJira();
+    }else{
+      providersView.showList();
+    }
+    updateSubDots();
+  }
+
+  host.querySelectorAll('[data-settings-tab]').forEach(btn=>{
+    btn.onclick=()=>showSubPage(btn.getAttribute('data-settings-tab'));
+  });
 
   function paintJira() {
     const saved=getSnapshot().config.jira;
     const status=jiraBusy?'测试中':jiraTested?'待保存':saved?'已连接':'未配置';
-    jiraHost.innerHTML='<section class="setting-panel"><header class="setting-head"><div class="setting-heading"><h2>JIRA 连接</h2><span class="setting-badge '+(saved&&!jiraEditing?'ready':'')+'">'+status+'</span></div><div class="setting-actions" data-jira-actions></div></header><div class="setting-body" data-jira-body></div><footer class="setting-foot" data-jira-footer></footer></section><section class="setting-month" id="monthHost"></section>';
+    const badgeClass=jiraBusy?'busy':(jiraTested?'warn':(saved&&!jiraEditing?'ready':''));
+    jiraHost.innerHTML='<section class="setting-panel"><header class="setting-head"><div class="setting-heading"><h2>JIRA 连接</h2><span class="setting-badge '+badgeClass+'">'+status+'</span></div><div class="setting-actions" data-jira-actions></div></header><div class="setting-body" data-jira-body></div><footer class="setting-foot" data-jira-footer></footer></section><section class="setting-month" id="monthHost"></section>';
     const actions=$('[data-jira-actions]'),body=$('[data-jira-body]'),footer=$('[data-jira-footer]');
     if(jiraEditing) {
       body.innerHTML='<div class="setting-form">'+field('站点地址','jiraUrl',jiraDraft.url,'type="url" placeholder="https://jira.example.com" autocomplete="off"')+field('用户名','jiraUsername',jiraDraft.username,'autocomplete="off"')+field('API Token','jiraToken',jiraDraft.token,'type="password" autocomplete="new-password" placeholder="'+(saved?'沿用当前账号已保存的凭据':'填写个人 API Token')+'"')+'</div>'+notice(jiraMessage,jiraTone);
@@ -32,6 +83,9 @@ export async function mountSettings({host,call,refresh,getSnapshot,toast,onResum
       for(const [id,key] of [['jiraUrl','url'],['jiraUsername','username'],['jiraToken','token']]) $("#"+id).oninput=event=>{
         jiraDraft[key]=event.target.value;jiraTested=false;
         $('[data-save-jira]').disabled=true;
+        const badge=jiraHost.querySelector('.setting-badge');
+        if(badge){badge.textContent=saved?'已连接':'未配置';badge.className='setting-badge';}
+        updateSubDots();
         if(jiraMessage){jiraMessage='';body.querySelector('.setting-notice')?.remove();}
       };
       $('[data-save-jira]').onclick=saveJira;
@@ -46,6 +100,7 @@ export async function mountSettings({host,call,refresh,getSnapshot,toast,onResum
     $('[data-test-jira]').disabled=jiraBusy;
     $('[data-test-jira]').onclick=testJira;
     for(const input of body.querySelectorAll('input'))input.disabled=jiraBusy;
+    updateSubDots();
     paintMonth();
   }
   async function testJira() {
@@ -77,7 +132,6 @@ export async function mountSettings({host,call,refresh,getSnapshot,toast,onResum
         clearTimeout(monthTimer);monthSelected=null;$('[data-save-month]').disabled=true;
         $('.setting-month-results').replaceChildren();monthMessage='';$('.setting-month-editor .setting-help').textContent='';
         const query=event.target.value;
-        // Clearing withdraws the current choice; it must not expand a fresh list of every monthly issue.
         if(query.trim())monthTimer=setTimeout(()=>searchMonth(query),250);
       };
       $('#monthlySearch').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();clearTimeout(monthTimer);if(event.target.value.trim())searchMonth(event.target.value);}};
@@ -112,50 +166,17 @@ export async function mountSettings({host,call,refresh,getSnapshot,toast,onResum
     } catch(error){if($('.setting-month-editor .setting-help'))$('.setting-month-editor .setting-help').textContent=error.message;}
   }
 
-  function resetAgentDraft(service) {
-    const current=service || getSnapshot().config.agent || {};
-    const engine=current.engine||'Codex CLI';
-    agentDraft={engine,executable:current.executable||getSnapshot().runtimes?.[engine]||'',mode:current.mode||'default',url:current.url||'',model:current.model||''};
-    agentPathEditing=!agentDraft.executable;
-    agentKey='';agentTested=false;agentMessage='';
-  }
-  function agentConfig(){return {...agentDraft};}
-  function paintAgent() {
-    const saved=getSnapshot().config.agent;
-    agentHost.innerHTML='<section class="setting-panel setting-agent"><header class="setting-head"><div class="setting-heading"><h2>Agent</h2><span class="setting-badge '+(saved&&!agentEditing?'ready':'')+'">'+(agentEditing?'配置中':saved?'已启用':'未配置')+'</span></div><div class="setting-actions" data-agent-actions></div></header><div class="setting-body" data-agent-body></div><footer class="setting-foot" data-agent-footer></footer></section>';
-    const body=$('[data-agent-body]'),footer=$('[data-agent-footer]');
-    if(!agentEditing) {
-      body.innerHTML=saved?facts([['执行引擎',saved.engine],['模型',saved.mode==='custom'?saved.model:'CLI 默认模型'],...(saved.mode==='custom'?[['服务地址',saved.url]]:[])]):'<p class="setting-help">可稍后配置，手动填报仍可使用。</p>';
-      $('[data-agent-actions]').innerHTML='<button class="setting-button" data-edit-agent>'+(saved?'更改配置':'选择执行引擎')+'</button>';
-      $('[data-edit-agent]').onclick=()=>{resetAgentDraft();agentEditing=true;paintAgent();};footer.hidden=true;return;
+  paintJira();
+  showSubPage(activeSubPage,{editJira});
+
+  return {
+    switchView(options={}) {
+      showSubPage(options.subPage||activeSubPage,{editJira:Boolean(options.editJira)});
+    },
+    dispose() {
+      clearTimeout(monthTimer);
+      providersView.dispose();
+      host.classList.remove('settings-host','settings-product');
     }
-    const services=getSnapshot().config.modelServices||[];
-    body.innerHTML='<div class="setting-agent-form"><fieldset><legend>执行引擎</legend><div class="setting-engine-options">'+['DSH CLI','Codex CLI'].map(engine=>'<label><input type="radio" name="agentEngine" value="'+engine+'" '+(engine===agentDraft.engine?'checked':'')+'>'+engine+'</label>').join('')+'</div></fieldset>'+(agentPathEditing?'<div class="setting-field"><label for="agentExecutable">程序位置</label><div class="setting-path"><input class="setting-control" id="agentExecutable" value="'+text(agentDraft.executable)+'" placeholder="选择 CLI 的可执行程序"><button class="setting-button" data-choose-executable>选择程序</button></div></div>':'<div class="setting-runtime-status"><span>'+text(agentDraft.engine)+(getSnapshot().runtimes?.[agentDraft.engine]?' · 已检测到':' · 已配置')+'</span><button class="setting-link" data-choose-executable>更换程序</button></div>')+'<fieldset><legend>模型</legend><div class="setting-model-options"><label><input type="radio" name="agentMode" value="default" '+(agentDraft.mode==='default'?'checked':'')+'>使用 CLI 默认模型</label><label><input type="radio" name="agentMode" value="custom" '+(agentDraft.mode==='custom'?'checked':'')+'>自定义模型服务</label></div><div class="setting-model-service" '+(agentDraft.mode==='custom'?'':'hidden')+'>'+(services.length?'<div class="setting-field"><label for="savedModelService">已保存的服务</label><div class="setting-service-select"><select class="setting-control" id="savedModelService"><option value="">新增模型服务</option>'+services.map((service,index)=>'<option value="'+index+'" '+(selectedService===String(index)?'selected':'')+'>'+text(service.model)+' · '+text(service.url)+'</option>').join('')+'</select><button class="setting-link" data-new-service>新增模型服务</button></div></div>':'')+'<div class="setting-custom-grid">'+field('服务地址','agentServiceUrl',agentDraft.url,'type="url" placeholder="https://api.example.com/v1" autocomplete="off"')+field('模型名称','agentModel',agentDraft.model,'placeholder="模型标识" autocomplete="off"')+field('API Key','agentKey',agentKey,'type="password" placeholder="'+((saved?.url===agentDraft.url&&saved.hasToken)?'沿用已保存的凭据':'填写 API Key')+'" autocomplete="new-password"')+'</div></div></fieldset></div>'+notice(agentMessage,agentTone);
-    footer.innerHTML='<button class="setting-link" data-cancel-agent>取消</button><div class="setting-actions"><button class="setting-button" data-test-agent>'+(agentBusy?'正在检测…':'检测可用性')+'</button><button class="setting-button setting-primary" data-save-agent '+(!agentTested||agentBusy?'disabled':'')+'>启用配置</button></div>';
-    function invalidate() {agentTested=false;agentMessage='';$('[data-save-agent]').disabled=true;body.querySelector('.setting-notice')?.remove();}
-    for(const [id,key] of [['agentExecutable','executable'],['agentServiceUrl','url'],['agentModel','model']]) if($('#'+id)) $('#'+id).oninput=event=>{agentDraft[key]=event.target.value;if(key==='url'){agentKey='';$('#agentKey').value='';}invalidate();};
-    $('#agentKey').oninput=event=>{agentKey=event.target.value;invalidate();};
-    body.querySelectorAll('[name=agentEngine]').forEach(radio=>radio.onchange=()=>{agentDraft.engine=radio.value;agentDraft.mode='default';agentDraft.executable=getSnapshot().runtimes?.[radio.value]||'';agentPathEditing=!agentDraft.executable;agentDraft.url='';agentDraft.model='';agentKey='';selectedService='';agentTested=false;agentMessage='';paintAgent();});
-    body.querySelectorAll('[name=agentMode]').forEach(radio=>radio.onchange=()=>{agentDraft.mode=radio.value;invalidate();paintAgent();});
-    $('[data-choose-executable]').onclick=watchError(async()=>{const path=await call('chooseExecutable');if(path){agentDraft.executable=path;agentPathEditing=false;invalidate();paintAgent();}});
-    if(services.length) {
-      $('#savedModelService').onchange=event=>{selectedService=event.target.value;if(selectedService!=='')resetAgentDraft(services[Number(selectedService)]);else{agentDraft.mode='custom';agentDraft.url='';agentDraft.model='';agentKey='';agentTested=false;}paintAgent();};
-      $('[data-new-service]').onclick=()=>{selectedService='';agentDraft.mode='custom';agentDraft.url='';agentDraft.model='';agentKey='';agentTested=false;agentMessage='';paintAgent();};
-    }
-    $('[data-cancel-agent]').onclick=()=>{agentEditing=false;agentKey='';agentMessage='';paintAgent();};
-    $('[data-test-agent]').onclick=async()=>{
-      agentBusy=true;agentMessage='';paintAgent();
-      try{await call('testAgent',{config:agentConfig(),key:agentKey});agentTested=true;agentTone='success';agentMessage='检测通过，可以启用此配置。';}
-      catch(error){agentTested=false;agentTone='error';agentMessage=error.message;}
-      finally{agentBusy=false;paintAgent();}
-    };
-    $('[data-save-agent]').onclick=async()=>{
-      try{await call('saveAgent',{config:agentConfig()});await updateSnapshot();agentEditing=false;agentKey='';agentTested=false;paintAgent();}
-      catch(error){agentTone='error';agentMessage=error.message;paintAgent();}
-    };
-    for(const input of body.querySelectorAll('input,button,select'))input.disabled=agentBusy;
-    $('[data-test-agent]').disabled=agentBusy;
-    $('[data-cancel-agent]').disabled=agentBusy;
-  }
-  paintJira();paintAgent();
+  };
 }

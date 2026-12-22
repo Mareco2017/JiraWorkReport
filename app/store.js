@@ -145,6 +145,19 @@ export class Store {
       return config;
     });
   }
+
+  /** 在串行队列内重读并原子更新 settings.json，避免初始化清理与配置保存并发互相覆盖。 */
+  async updateConfig(change) {
+    const file = join(this.root,'settings.json');
+    return serialize(file,async()=>{
+      const current = await readJson(file,()=>({}));
+      const damaged = Boolean(current.recovery);
+      delete current.recovery;
+      const updated = await change(current) || current;
+      await replaceJson(file,updated,damaged);
+      return updated;
+    });
+  }
 }
 
 async function readProjects(file){
