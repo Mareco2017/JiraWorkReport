@@ -12,13 +12,21 @@ on:
         description: 需要打包的源码提交或分支
         required: true
         default: main
+      runner:
+        description: 构建 Runner（遇 macOS arm64 容量不足时可选 macos-15-intel）
+        required: true
+        default: macos-latest
+        type: choice
+        options:
+          - macos-latest
+          - macos-15-intel
 
 permissions:
   contents: write
 
 jobs:
   package:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
